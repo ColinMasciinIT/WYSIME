@@ -6,6 +6,8 @@ const EXAMPLES = {
 
 Bienvenue dans **WYSIME — What You See Is Markdown Editor**, un éditeur Markdown WYSIWYG développé en JavaScript natif.
 
+Le texte peut être <span style="color:#d92d20">coloré</span> ou <mark style="background-color:#fef08a">surligné</mark>, et l’interrupteur à droite de la barre d’outils bascule entre le mode visuel et le mode Markdown.
+
 :::info Pourquoi Markdown-first ?
 Le contenu enregistré reste du **Markdown lisible**, transportable et versionnable dans Git.
 :::
@@ -34,6 +36,8 @@ Le contenu enregistré reste du **Markdown lisible**, transportable et versionna
 | WYSIWYG | Prêt | Framework-free |
 | Markdown | Prêt | Format canonique |
 | Upload | Adaptateur | Fourni par l'hôte |
+
+<table><thead><tr><th>Statut</th><th>Signification</th></tr></thead><tbody><tr><td style="background-color:#dcfce7">Prêt</td><td>Utilisable en production</td></tr><tr><td style="background-color:#fef9c3">En cours</td><td>Disponible en préversion</td></tr></tbody></table>
 
 ## Équation
 
@@ -78,6 +82,8 @@ Le HTML généré est nettoyé avec DOMPurify, mais votre serveur doit égalemen
 
 Welcome to **WYSIME — What You See Is Markdown Editor**, a Markdown WYSIWYG editor written in vanilla JavaScript.
 
+Text can be <span style="color:#d92d20">coloured</span> or <mark style="background-color:#fef08a">highlighted</mark>, and the switch at the right of the toolbar toggles between visual and Markdown modes.
+
 :::info Why Markdown-first?
 Stored content remains **readable Markdown** that can be moved between systems and versioned in Git.
 :::
@@ -106,6 +112,8 @@ Stored content remains **readable Markdown** that can be moved between systems a
 | WYSIWYG | Ready | Framework-free |
 | Markdown | Ready | Canonical format |
 | Upload | Adapter | Provided by the host |
+
+<table><thead><tr><th>Status</th><th>Meaning</th></tr></thead><tbody><tr><td style="background-color:#dcfce7">Ready</td><td>Production ready</td></tr><tr><td style="background-color:#fef9c3">In progress</td><td>Available as a preview</td></tr></tbody></table>
 
 ## Equation
 
@@ -156,6 +164,8 @@ const UI = {
     reload: "Recharger l'exemple",
     read: "Mode lecture",
     edit: "Mode édition",
+    heightLabel: "Hauteur de la zone d’édition",
+    heights: { grow: "Hauteur : s’adapte", fixed: "Hauteur : fixe", resizable: "Hauteur : redimensionnable" },
     markdown: "Markdown généré",
     chars: (count) => `${count.toLocaleString("fr-FR")} caractères`,
     note: '<strong>Images :</strong> cette démo les convertit en Data URL uniquement pour fonctionner sans serveur. En production, fournissez votre propre fonction <code>uploadImage(file)</code>.'
@@ -167,6 +177,8 @@ const UI = {
     reload: "Reload example",
     read: "Read-only mode",
     edit: "Edit mode",
+    heightLabel: "Editing area height",
+    heights: { grow: "Height: grows", fixed: "Height: fixed", resizable: "Height: resizable" },
     markdown: "Generated Markdown",
     chars: (count) => `${count.toLocaleString("en-US")} characters`,
     note: '<strong>Images:</strong> this demo converts them to Data URLs so it can run without a server. In production, provide your own <code>uploadImage(file)</code> function.'
@@ -178,6 +190,7 @@ const output = document.querySelector("#markdown-output");
 const count = document.querySelector("#char-count");
 const loadExampleButton = document.querySelector("#load-example");
 const readOnlyButton = document.querySelector("#toggle-readonly");
+const heightModeSelect = document.querySelector("#height-mode");
 let locale = "fr";
 let readOnly = false;
 let editor = null;
@@ -192,6 +205,8 @@ function createEditor(value) {
   source.value = value;
   editor = new WYSIMEditor(source, {
     locale,
+    heightMode: heightModeSelect.value,
+    height: 560,
     placeholder: locale === "fr" ? "Commencez à écrire…" : "Start writing…",
     uploadImage: async (file) => ({
       url: await fileToDataUrl(file),
@@ -228,6 +243,8 @@ function applyLocale(nextLocale, { loadExample = true } = {}) {
   document.querySelector("#demo-note").innerHTML = ui.note;
   loadExampleButton.textContent = ui.reload;
   readOnlyButton.textContent = readOnly ? ui.edit : ui.read;
+  heightModeSelect.setAttribute("aria-label", ui.heightLabel);
+  Array.from(heightModeSelect.options).forEach((option) => { option.textContent = ui.heights[option.value]; });
   document.querySelectorAll("[data-locale]").forEach((button) => {
     const active = button.dataset.locale === locale;
     button.classList.toggle("is-active", active);
@@ -242,6 +259,10 @@ readOnlyButton.addEventListener("click", (event) => {
   readOnly = !readOnly;
   editor.setReadOnly(readOnly);
   event.currentTarget.textContent = readOnly ? UI[locale].edit : UI[locale].read;
+});
+
+heightModeSelect.addEventListener("change", () => {
+  editor.setHeightMode(heightModeSelect.value, { height: 560 });
 });
 
 document.querySelectorAll("[data-locale]").forEach((button) => {

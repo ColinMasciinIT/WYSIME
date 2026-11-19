@@ -3,7 +3,17 @@
  * Copyright (c) 2026 Colin Timaxian
  * SPDX-License-Identifier: MIT
  */
-import { escapeHtml, escapeAttribute, sanitizeHtml, isAllowedImageUrl, isAllowedLinkUrl } from "./sanitize.js";
+import {
+  escapeHtml,
+  escapeAttribute,
+  sanitizeHtml,
+  isAllowedImageUrl,
+  isAllowedLinkUrl,
+  normalizeColor,
+  normalizeImageWidth,
+  normalizeImageAlign,
+  imageLayoutStyle
+} from "./sanitize.js";
 import { createMathPlaceholder, createVisualPlaceholder } from "./visuals.js";
 
 const CALLOUTS = {
@@ -26,52 +36,131 @@ export function stripFrontMatter(markdown) {
   return lines.slice(end + 2).join("\n").replace(/^\n+/, "");
 }
 
+let tokenStoreSequence = 0;
+
+/**
+ * Placeholder store used while rendering inline Markdown. Each store has its own id so nested
+ * renderInline() calls never restore (or erase) tokens that belong to an outer call.
+ */
 function tokenStore() {
+  const id = (tokenStoreSequence = (tokenStoreSequence + 1) % 1e9);
   const values = [];
+  const pattern = new RegExp(`\u0000MME${id}x(\\d+)\u0000`, "g");
   return {
     put(html) {
-      const token = `\u0000MME${values.length}\u0000`;
+      const token = `\u0000MME${id}x${values.length}\u0000`;
       values.push(html);
       return token;
     },
     restore(text) {
-      return text.replace(/\u0000MME(\d+)\u0000/g, (_, index) => values[Number(index)] ?? "");
+      let output = text;
+      for (let pass = 0; pass < 32 && pattern.test(output); pass += 1) {
+        pattern.lastIndex = 0;
+        output = output.replace(pattern, (_, index) => values[Number(index)] ?? "");
+      }
+      pattern.lastIndex = 0;
+      return output;
     }
   };
 }
 
-function renderControlledInlineHtml(text, tokens, options) {
-  let output = text;
-  for (const tag of ["u", "sub", "sup"]) {
-    const pattern = new RegExp(`<${tag}>([\\s\\S]*?)<\\/${tag}>`, "gi");
-    output = output.replace(pattern, (_, inner) => tokens.put(`<${tag}>${renderInline(inner, options)}</${tag}>`));
+const CONTROLLED_INLINE_OPEN = /<(u|sub|sup|mark|span)((?:\s+style\s*=\s*"[^"<>]*")?)\s*>/gi;
+
+function controlledOpeningTag(tag, attributes) {
+  const name = tag.toLowerCase();
+  const style = (attributes.match(/style\s*=\s*"([^"]*)"/i) || [])[1];
+  if (["u", "sub", "sup"].includes(name)) return style === undefined ? `<${name}>` : null;
+  const declarations = {};
+  String(style || "").split(";").forEach((part) => {
+    const index = part.indexOf(":");
+    if (index > 0) declarations[part.slice(0, index).trim().toLowerCase()] = part.slice(index + 1).trim();
+  });
+  const color = normalizeColor(declarations.color);
+  const background = normalizeColor(declarations["background-color"]);
+  if (name === "mark") {
+    if (style === undefined) return "<mark>";
+    return background ? `<mark style="background-color:${background}">` : null;
   }
-  return output;
+  if (name === "span") {
+    const parts = [];
+    if (color) parts.push(`color:${color}`);
+    if (background) parts.push(`background-color:${background}`);
+    return parts.length ? `<span style="${parts.join(";")}">` : null;
+  }
+  return null;
+}
+
+function findControlledClosing(text, tag, from) {
+  const pattern = new RegExp(`<(\\/?)${tag}(?:\\s[^>]*)?>`, "gi");
+  pattern.lastIndex = from;
+  let depth = 1;
+  let match;
+  while ((match = pattern.exec(text))) {
+    depth += match[1] ? -1 : 1;
+    if (depth === 0) return { start: match.index, end: pattern.lastIndex };
+  }
+  return null;
+}
+
+/**
+ * Renders the small set of inline HTML tags WYSIME writes into Markdown
+ * (`<u>`, `<sub>`, `<sup>`, coloured `<span>` and `<mark>`). Tags are matched with nesting
+ * awareness; anything else stays literal text and is escaped later.
+ */
+function renderControlledInlineHtml(text, tokens, options) {
+  let output = "";
+  let rest = text;
+  for (let guard = 0; guard < 10000; guard += 1) {
+    CONTROLLED_INLINE_OPEN.lastIndex = 0;
+    const match = CONTROLLED_INLINE_OPEN.exec(rest);
+    if (!match) break;
+    const tag = match[1].toLowerCase();
+    const opening = controlledOpeningTag(tag, match[2] || "");
+    const afterOpening = match.index + match[0].length;
+    const closing = opening ? findControlledClosing(rest, tag, afterOpening) : null;
+    if (!closing) {
+      output += rest.slice(0, afterOpening);
+      rest = rest.slice(afterOpening);
+      continue;
+    }
+    const inner = rest.slice(afterOpening, closing.start);
+    output += rest.slice(0, match.index) + tokens.put(`${opening}${renderInline(inner, options)}</${tag}>`);
+    rest = rest.slice(closing.end);
+  }
+  return output + rest;
+}
+
+function parseImageAttributes(raw = "") {
+  const attributes = {};
+  String(raw).trim().split(/\s+/).filter(Boolean).forEach((pair) => {
+    const [key, ...value] = pair.split("=");
+    attributes[key.toLowerCase()] = value.join("=");
+  });
+  return {
+    width: normalizeImageWidth(attributes.width || ""),
+    align: normalizeImageAlign(attributes.align || "")
+  };
 }
 
 export function renderInline(value, options = {}) {
   const tokens = tokenStore();
   let text = String(value ?? "");
 
-  text = renderControlledInlineHtml(text, tokens, options);
+  text = text.replace(/`([^`\n]+)`/g, (_, code) => tokens.put(`<code>${escapeHtml(code)}</code>`));
 
   if (options.equations !== false) {
     text = text.replace(/(^|[^\\])\$([^$\n]+?)\$/g, (_, prefix, latex) => `${prefix}${tokens.put(createMathPlaceholder(latex.trim(), false))}`);
   }
 
-  text = text.replace(/`([^`\n]+)`/g, (_, code) => tokens.put(`<code>${escapeHtml(code)}</code>`));
+  text = renderControlledInlineHtml(text, tokens, options);
 
-  text = text.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)(?:\{width=(\d{1,4})(%|px)\})?/g,
-    (_, alt, src, _title, width, unit) => {
+  text = text.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)(?:\{((?:\s*(?:width|align)=[^\s}]+)+)\s*\})?/g,
+    (_, alt, src, title, rawAttributes) => {
       if (!isAllowedImageUrl(src, options.sanitizerOptions)) return escapeHtml(`![${alt}](${src})`);
-      let style = "";
-      if (width && unit) {
-        const amount = Number(width);
-        if ((unit === "%" && amount >= 1 && amount <= 100) || (unit === "px" && amount >= 1 && amount <= 4000)) {
-          style = ` style="width:${amount}${unit};height:auto"`;
-        }
-      }
-      return tokens.put(`<img src="${escapeAttribute(src)}" alt="${escapeAttribute(alt || "image")}"${style}>`);
+      const style = imageLayoutStyle(parseImageAttributes(rawAttributes));
+      const styleAttr = style ? ` style="${style}"` : "";
+      const titleAttr = title ? ` title="${escapeAttribute(title)}"` : "";
+      return tokens.put(`<img src="${escapeAttribute(src)}" alt="${escapeAttribute(alt || "image")}"${titleAttr}${styleAttr}>`);
     });
 
   text = text.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)/g, (_, label, href, title) => {
@@ -187,7 +276,7 @@ function renderCallout(type, title, content, options) {
 }
 
 function isAlignedHtmlLine(line) {
-  return /^<(p|h[1-4])\s+style=["']text-align:(left|center|right|justify);?["']>.*<\/\1>\s*$/i.test(line.trim());
+  return /^<(p|h[1-6])\s+style=["']text-align:(left|center|right|justify);?["']>.*<\/\1>\s*$/i.test(line.trim());
 }
 
 function startsBlock(lines, index) {
@@ -197,7 +286,7 @@ function startsBlock(lines, index) {
   if (/^```/.test(line.trim())) return true;
   if (/^\$\$\s*$/.test(line.trim())) return true;
   if (/^:::[a-zA-Z]/.test(line.trim())) return true;
-  if (/^#{1,4}\s+/.test(line)) return true;
+  if (/^#{1,6}\s+/.test(line)) return true;
   if (/^>\s?/.test(line)) return true;
   if (parseListLine(line)) return true;
   if (isAlignedHtmlLine(line)) return true;
@@ -288,7 +377,7 @@ function renderBlocks(markdown, options = {}) {
       continue;
     }
 
-    const heading = line.match(/^(#{1,4})\s+(.+)$/);
+    const heading = line.match(/^(#{1,6})\s+(.+)$/);
     if (heading) {
       output.push(`<h${heading[1].length}>${renderInline(heading[2], options)}</h${heading[1].length}>`);
       index += 1;

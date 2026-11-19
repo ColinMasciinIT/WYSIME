@@ -24,7 +24,7 @@ The standalone library is deliberately host-agnostic: it contains no application
 
 ## Status
 
-`0.2.4` refines the MathLive equation workflow: the equation dialog stays centered while the virtual keyboard is hidden, then automatically docks just above the keyboard when it is shown. The docking offset follows the keyboard's real height, so no fixed white spacer is reserved above it. Chart categories continue to preserve the exact order written in the data input.
+`0.2.6` focuses on interface management and text appearance: an inline WYSIWYG/Markdown switch replaces the Markdown modal, the toolbar stays reachable while scrolling, the editing area can grow, keep a fixed height or be resized by the user, charts and diagrams get a pencil edit control, images get a management dialog, and text colour, highlighting, table cell backgrounds and six heading levels are available. The release also hardens the sanitizer and fixes an XSS vector in chart/diagram error messages (see [`CHANGELOG.md`](./CHANGELOG.md)).
 
 The editor is usable, but the API and Markdown serialization rules may still evolve during the `0.x` series.
 
@@ -34,22 +34,26 @@ The editor is usable, but the API and Markdown serialization rules may still evo
 - `contenteditable` editing surface using Selection, Range and DocumentFragment APIs.
 - Markdown -> sanitized HTML renderer.
 - WYSIWYG HTML -> Markdown serializer.
-- Headings, bold, italic, underline, strike, subscript, superscript and inline code.
+- Text styles: Normal, Heading 1 to 6, Quote and Code block, with the style selector following the caret.
+- Bold, italic, underline, strike, subscript, superscript and inline code.
+- Text colour and highlighting from a palette or a custom colour (`textColors`).
 - Bulleted lists, ordered lists and task items.
 - Text alignment.
 - Links, tables and fenced code blocks.
-- Contextual table editing: add/remove rows and columns, delete the table, and toggle first-row/first-column headers.
-- Configurable image upload, drag-and-drop and image width metadata.
+- Contextual table editing: add/remove rows and columns, delete the table, toggle first-row/first-column headers and colour the background of a cell, row, column or whole table (`tableColors`).
+- Configurable image upload, drag-and-drop and an image management dialog: alternative text, tooltip, width in % or px (or original size), alignment and text wrapping, link and URL.
 - Editorial callouts: `:::info`, `:::attention`, `:::succes`, `:::critique`, `:::danger`.
 - Procedure blocks: `:::steps`.
 - Front matter stripping for rendering.
 - DOMPurify sanitization plus URL/style restrictions.
 - Read-only mode.
-- Responsive toolbar.
-- Dedicated toolbar button to inspect the generated Markdown in a modal.
+- Responsive toolbar that stays visible while scrolling (`stickyToolbar`).
+- Height modes: grow with the content, fixed height, or user-resizable, with internal scrolling (`heightMode`).
+- WYSIWYG / Markdown switch: edit the generated Markdown natively inside the editing area.
 - MathLive equation input with LaTeX Markdown storage and KaTeX rendering.
 - Vega-Lite/Vega-Embed data charts through a compact human-readable `chart` block.
 - Mermaid diagrams with a dedicated visual insertion workflow.
+- Pencil controls to edit existing equations, charts and diagrams.
 - French and English interface through `locale: "fr" | "en"`.
 - Bilingual French/English demo.
 - No hard-coded backend.
@@ -159,6 +163,19 @@ new WYSIMEditor("#content", {
 | `charts` | boolean | `true` | Enable Vega-Lite data charts |
 | `diagrams` | boolean | `true` | Enable Mermaid diagrams |
 | `visualRuntime` | object | pinned jsDelivr URLs | Override MathLive, KaTeX, Vega-Embed and Mermaid runtime URLs |
+| `textColors` | boolean | `true` | Show the text colour / highlight menu and keep colours from pasted HTML |
+| `tableColors` | boolean | `true` | Show the table background colour panel and keep cell colours from pasted HTML |
+| `colorPalette` | string[] | 12 colours | Text colour swatches (`#rgb`/`#rrggbb`) |
+| `highlightPalette` | string[] | 8 colours | Highlight swatches |
+| `tablePalette` | string[] | 8 colours | Table background swatches |
+| `markdownMode` | boolean | `true` | Show the WYSIWYG / Markdown switch |
+| `initialMode` | `"wysiwyg" \| "markdown"` | `"wysiwyg"` | Mode used when the editor opens |
+| `heightMode` | `"grow" \| "fixed" \| "resizable"` | `"grow"` | Grow with the content, keep a fixed height, or let the user resize the area |
+| `height` | number \| CSS length | `"420px"` | Height used by `fixed` and `resizable` |
+| `minHeight` | number \| CSS length | `"280px"` | Minimum height of the editing area |
+| `maxHeight` | number \| CSS length | `null` | Optional cap for `grow`; the area scrolls beyond it |
+| `stickyToolbar` | boolean | `true` | Keep the toolbar visible while the page scrolls |
+| `stickyOffset` | number \| CSS length | `0` | Top offset for the sticky toolbar (e.g. below a fixed header) |
 | `uploadImage` | function | `null` | Host upload adapter |
 | `maxImageBytes` | number | `8 * 1024 * 1024` | Client-side image size limit |
 | `acceptedImageTypes` | string[] | PNG/JPEG/GIF/WebP | Allowed client MIME types |
@@ -174,6 +191,11 @@ new WYSIMEditor("#content", {
 | `codeDialog` | function | built-in | Replace the code dialog |
 | `calloutDialog` | function | built-in | Replace the callout dialog |
 | `stepsDialog` | function | built-in | Replace the steps dialog |
+| `equationDialog` | function | built-in | Replace the equation dialog |
+| `visualDialog` | function | built-in | Replace the chart/diagram dialog (receives `initial` and `mode: "edit"` when editing) |
+| `imageDialog` | function | built-in | Replace the image management dialog |
+
+CSS lengths accept `px`, `rem`, `em`, `%`, `vh`, `dvh`, `svh` and `lvh`; numbers are pixels. Any other value falls back to the default.
 
 ### Instance methods
 
@@ -186,6 +208,16 @@ editor.insertHtml("<strong>text</strong>");
 editor.setReadOnly(true);
 editor.focus();
 editor.destroy();
+
+// v0.2.6
+editor.setMode("markdown");          // or "wysiwyg"
+editor.getMode();                    // "wysiwyg" | "markdown"
+editor.toggleMode();
+editor.setHeightMode("fixed", { height: 480 });
+editor.setHeightMode("grow", { maxHeight: "70vh" });
+editor.applyColor("color", "#d92d20");     // colour the current selection
+editor.applyColor("highlight", "#fef08a"); // highlight it
+editor.applyColor("color", null);          // remove the colour
 ```
 
 ## Events
@@ -193,16 +225,8 @@ editor.destroy();
 In addition to `onChange`, the editor host dispatches:
 
 ```text
-wysime:change
-```
-
-with:
-
-```javascript
-{
-  markdown,
-  editor
-}
+wysime:change      -> { markdown, editor }
+wysime:modechange  -> { mode, editor }
 ```
 
 ## Editorial Markdown extensions
@@ -226,11 +250,23 @@ Procedure:
 :::
 ```
 
-Image width:
+Image width, alignment, tooltip and link:
 
 ```markdown
 ![Architecture](/uploads/architecture.png){width=70%}
+![Logo](/logo.png "Tooltip"){width=320px align=center}
+[![Photo](/photo.jpg){width=40% align=float-right}](/photo-full.jpg)
 ```
+
+`align` accepts `left` (default), `center`, `right`, `float-left` and `float-right`.
+
+Text colour and highlighting:
+
+```markdown
+A <span style="color:#d92d20">red</span> word and a <mark style="background-color:#fef08a">highlighted</mark> one.
+```
+
+Table cell backgrounds are stored in a controlled HTML table (`<td style="background-color:#dcfce7">`), because GFM tables cannot hold colours.
 
 Controlled alignment:
 
@@ -242,11 +278,12 @@ Controlled alignment:
 
 WYSIME treats generated and pasted HTML as untrusted content:
 
-1. Markdown is converted to HTML by the local renderer.
-2. HTML is sanitized with DOMPurify.
-3. A second policy restricts link/image URL schemes and inline styles.
-4. Rich HTML pasted into the editing surface is sanitized before insertion.
-5. Uploads remain the responsibility of the host application and must be validated server-side.
+1. Markdown is converted to HTML by the local renderer; inline HTML is limited to a small allowlist (`<u>`, `<sub>`, `<sup>`, coloured `<span>`, `<mark>`), everything else stays text.
+2. HTML is sanitized with DOMPurify (tag and attribute allowlists, no `data-*` or ARIA wildcards).
+3. A second policy restricts link/image URL schemes (control characters hidden in schemes are ignored), rebuilds inline styles from strict patterns (alignment, image layout, `#rrggbb` colours), drops non-checkbox inputs and reserves non-editable islands for WYSIME visuals.
+4. Rich HTML pasted **or dropped** into the editing surface is sanitized before insertion.
+5. Chart and diagram error messages are rendered as text, never as HTML.
+6. Uploads remain the responsibility of the host application and must be validated server-side.
 
 See [`SECURITY.md`](./SECURITY.md).
 
@@ -273,7 +310,7 @@ DOMPurify remains an explicit npm runtime dependency and is externalized from th
 npm test
 ```
 
-The suite covers Markdown rendering, sanitization, Markdown/HTML round trips, selection-aware actions, contextual table editing, architecture constraints and the main editor lifecycle.
+The suite covers Markdown rendering, sanitization and security regressions, Markdown/HTML round trips, selection-aware actions, colours, contextual table editing, image management, chart/diagram editing, height modes, the Markdown mode, architecture constraints and the main editor lifecycle.
 
 ## Project structure
 
@@ -286,6 +323,7 @@ WYSIME/
 │   ├── html-to-markdown.js
 │   ├── sanitize.js
 │   ├── dialogs.js
+│   ├── visuals.js
 │   ├── i18n.js
 │   ├── icons.js
 │   ├── styles.css
@@ -323,7 +361,7 @@ HTML sanitization is security-sensitive. Instead of reimplementing an HTML sanit
 - The parser targets the documented editorial subset, not every CommonMark/GFM edge case.
 - Complex nested inline formatting may normalize during a WYSIWYG round trip.
 - Markdown tables only provide basic escaped-pipe handling.
-- Complex HTML tables may be preserved as controlled HTML.
+- Complex HTML tables (header columns, cell colours) are preserved as controlled HTML.
 - Collaborative editing, comments, track changes and real-time cursors are out of scope.
 - Syntax highlighting is not bundled; code blocks expose `language-*` classes for an external highlighter.
 - The default visual runtimes require network access to jsDelivr; self-host the pinned runtime files through `visualRuntime` for offline or restrictive-CSP deployments.

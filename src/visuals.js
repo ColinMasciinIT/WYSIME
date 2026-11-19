@@ -42,7 +42,66 @@ export function createMathPlaceholder(latex, display = false) {
 }
 
 export function createVisualPlaceholder(kind, source) {
-  return `<div class="wysime-visual wysime-${kind}" data-wysime-kind="${kind}" data-wysime-source="${encodeVisualSource(source)}" contenteditable="false"><div class="wysime-visual-loading">${kind === "chart" ? "Graphique" : "Diagramme"}</div></div>`;
+  const safeKind = kind === "mermaid" ? "mermaid" : "chart";
+  return `<div class="wysime-visual wysime-${safeKind}" data-wysime-kind="${safeKind}" data-wysime-source="${encodeVisualSource(source)}" contenteditable="false"><div class="wysime-visual-loading">${safeKind === "chart" ? "Graphique" : "Diagramme"}</div></div>`;
+}
+
+const PENCIL_ICON = '<svg viewBox="0 0 18 18" aria-hidden="true" focusable="false"><path d="M4 12.7 3.3 15l2.3-.7 7.7-7.7-1.6-1.6L4 12.7Z" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linejoin="round"/><path d="m10.7 6 1.6-1.6a1.2 1.2 0 0 1 1.7 0l.6.6a1.2 1.2 0 0 1 0 1.7L13 8.3" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"/></svg>';
+
+const EDIT_LABELS = {
+  fr: { math: "Modifier la formule", chart: "Modifier le graphique", mermaid: "Modifier le diagramme" },
+  en: { math: "Edit equation", chart: "Edit chart", mermaid: "Edit diagram" }
+};
+
+function editLabel(kind, locale) {
+  const labels = String(locale || "").toLowerCase().startsWith("en") ? EDIT_LABELS.en : EDIT_LABELS.fr;
+  return labels[kind] || labels.chart;
+}
+
+/** Adds the pencil control used to reopen the matching dialog. It is UI only and never serialized. */
+function ensureEditButton(node, kind, locale) {
+  const attribute = kind === "math" ? "data-wysime-edit-math" : "data-wysime-edit-visual";
+  if (node.querySelector(`:scope > [${attribute}]`)) return;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = kind === "math" ? "wysime-math-edit" : "wysime-visual-edit";
+  button.setAttribute(attribute, "");
+  button.dataset.wysimeUi = "";
+  button.setAttribute("contenteditable", "false");
+  button.setAttribute("aria-label", editLabel(kind, locale));
+  button.title = button.getAttribute("aria-label");
+  button.innerHTML = PENCIL_ICON;
+  node.appendChild(button);
+}
+
+/** Error messages may echo user content: they are always inserted as text, never as HTML. */
+function showVisualError(node, error) {
+  const message = document.createElement("div");
+  message.className = "wysime-visual-error-message";
+  message.textContent = String(error?.message || error || "Error");
+  node.replaceChildren(message);
+  node.classList.add("wysime-visual-error");
+}
+
+/** Splits a ```chart source into the fields of the chart dialog (type, title, unit, data rows). */
+export function splitChartSource(source) {
+  const lines = String(source || "").replace(/\r\n/g, "\n").split("\n");
+  while (lines.length && !lines[0].trim()) lines.shift();
+  const header = (lines[0] || "").trim().match(/^(bar|line|area|scatter|pie)(?:\s+["“](.*?)["”])?$/i);
+  if (header) lines.shift();
+  let unit = "";
+  const data = [];
+  for (const line of lines) {
+    const match = line.trim().match(/^unit\s*:\s*(.+)$/i);
+    if (match && !unit) unit = match[1].trim();
+    else data.push(line);
+  }
+  return {
+    type: header ? header[1].toLowerCase() : "bar",
+    title: header?.[2] || "",
+    unit,
+    data: data.join("\n").trim()
+  };
 }
 
 function parseNumber(value) {
@@ -159,28 +218,24 @@ export async function hydrateVisuals(root, options = {}) {
               displayMode: node.dataset.wysimeDisplay === "block",
               throwOnError: false,
               strict: "warn",
-              trust: false
+              trust: false,
+              maxSize: 50,
+              maxExpand: 500
             });
-            if (!node.querySelector("[data-wysime-edit-math]")) {
-              const editButton = document.createElement("button");
-              editButton.type = "button";
-              editButton.className = "wysime-math-edit";
-              editButton.dataset.wysimeEditMath = "";
-              editButton.dataset.wysimeUi = "";
-              editButton.setAttribute("aria-label", options.locale?.toLowerCase?.().startsWith("en") ? "Edit equation" : "Modifier la formule");
-              editButton.title = editButton.getAttribute("aria-label");
-              editButton.innerHTML = '<svg viewBox="0 0 18 18" aria-hidden="true" focusable="false"><path d="M4 12.7 3.3 15l2.3-.7 7.7-7.7-1.6-1.6L4 12.7Z" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linejoin="round"/><path d="m10.7 6 1.6-1.6a1.2 1.2 0 0 1 1.7 0l.6.6a1.2 1.2 0 0 1 0 1.7L13 8.3" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"/></svg>';
-              node.appendChild(editButton);
-            }
+            if (options.editControls !== false) ensureEditButton(node, "math", options.locale);
             node.classList.remove("wysime-visual-error");
           } catch (error) {
             node.textContent = decodeVisualSource(node.dataset.wysimeSource);
             node.classList.add("wysime-visual-error");
             node.title = error.message;
+            if (options.editControls !== false) ensureEditButton(node, "math", options.locale);
           }
         });
       } catch (error) {
-        mathNodes.forEach((node) => { node.title = error.message; });
+        mathNodes.forEach((node) => {
+          node.title = error.message;
+          if (options.editControls !== false) ensureEditButton(node, "math", options.locale);
+        });
       }
     }
   }
@@ -193,19 +248,25 @@ export async function hydrateVisuals(root, options = {}) {
         const embed = module.default || module;
         for (const node of charts) {
           try {
-            node.innerHTML = "";
-            await embed(node, parseNaturalChart(decodeVisualSource(node.dataset.wysimeSource)), {
+            node.replaceChildren();
+            const target = document.createElement("div");
+            target.className = "wysime-visual-canvas";
+            node.appendChild(target);
+            await embed(target, parseNaturalChart(decodeVisualSource(node.dataset.wysimeSource)), {
               actions: false,
               renderer: "svg"
             });
             node.classList.remove("wysime-visual-error");
           } catch (error) {
-            node.innerHTML = `<div class="wysime-visual-error-message">${String(error.message || error)}</div>`;
-            node.classList.add("wysime-visual-error");
+            showVisualError(node, error);
           }
+          if (options.editControls !== false) ensureEditButton(node, "chart", options.locale);
         }
       } catch (error) {
-        charts.forEach((node) => { node.textContent = error.message; node.classList.add("wysime-visual-error"); });
+        charts.forEach((node) => {
+          showVisualError(node, error);
+          if (options.editControls !== false) ensureEditButton(node, "chart", options.locale);
+        });
       }
     }
   }
@@ -226,12 +287,15 @@ export async function hydrateVisuals(root, options = {}) {
             bindFunctions?.(node);
             node.classList.remove("wysime-visual-error");
           } catch (error) {
-            node.innerHTML = `<div class="wysime-visual-error-message">${String(error.message || error)}</div>`;
-            node.classList.add("wysime-visual-error");
+            showVisualError(node, error);
           }
+          if (options.editControls !== false) ensureEditButton(node, "mermaid", options.locale);
         }
       } catch (error) {
-        diagrams.forEach((node) => { node.textContent = error.message; node.classList.add("wysime-visual-error"); });
+        diagrams.forEach((node) => {
+          showVisualError(node, error);
+          if (options.editControls !== false) ensureEditButton(node, "mermaid", options.locale);
+        });
       }
     }
   }

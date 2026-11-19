@@ -10,6 +10,7 @@ const sourceFiles = [
   "src/html-to-markdown.js",
   "src/sanitize.js",
   "src/dialogs.js",
+  "src/visuals.js",
   "src/i18n.js",
   "src/icons.js",
   "src/index.js"

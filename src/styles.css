@@ -154,7 +154,8 @@
 }
 
 .wysime-editor {
-  min-height: 280px;
+  min-height: var(--wysime-min-height, 280px);
+  box-sizing: border-box;
   padding: 18px 20px;
   outline: none;
   overflow-wrap: anywhere;
@@ -178,7 +179,9 @@
 .wysime-editor h1,
 .wysime-editor h2,
 .wysime-editor h3,
-.wysime-editor h4 {
+.wysime-editor h4,
+.wysime-editor h5,
+.wysime-editor h6 {
   line-height: 1.25;
   margin: 1.2em 0 0.5em;
 }
@@ -187,6 +190,8 @@
 .wysime-editor h2 { font-size: 1.55rem; }
 .wysime-editor h3 { font-size: 1.3rem; }
 .wysime-editor h4 { font-size: 1.1rem; }
+.wysime-editor h5 { font-size: 1rem; }
+.wysime-editor h6 { font-size: 0.9rem; color: var(--wysime-muted); text-transform: uppercase; letter-spacing: 0.04em; }
 
 .wysime-editor p,
 .wysime-editor ul,
@@ -272,6 +277,7 @@
   text-underline-offset: 2px;
 }
 
+.wysime-popover,
 .wysime-table-popover {
   position: fixed;
   z-index: 1000;
@@ -286,12 +292,14 @@
   font-family: var(--wysime-font);
 }
 
+.wysime-popover-actions,
 .wysime-table-popover-actions {
   display: flex;
   align-items: center;
   gap: 4px;
 }
 
+.wysime-popover-actions button,
 .wysime-table-popover-actions button {
   min-width: 34px;
   min-height: 32px;
@@ -304,6 +312,7 @@
   cursor: pointer;
 }
 
+.wysime-popover-actions button:hover,
 .wysime-table-popover-actions button:hover {
   border-color: var(--wysime-border);
   background: var(--wysime-surface-hover);
@@ -423,6 +432,11 @@
 
 .wysime-readonly .wysime-editor {
   min-height: 0;
+}
+
+.wysime-readonly .wysime-visual-edit,
+.wysime-readonly .wysime-math-edit {
+  display: none !important;
 }
 
 .wysime-dialog {
@@ -601,7 +615,7 @@
 
 @media (max-width: 720px) {
   .wysime-toolbar {
-    max-height: 52px;
+    max-height: 46px;
     overflow: hidden;
   }
 
@@ -609,9 +623,24 @@
     max-height: none;
   }
 
+  .wysime-toolbar {
+    position: relative;
+    padding-right: 50px;
+  }
+
+  .wysime-sticky-toolbar .wysime-toolbar {
+    position: sticky;
+  }
+
   .wysime-toolbar-mobile-toggle {
     display: inline-flex !important;
-    order: 1000;
+    position: absolute;
+    top: 8px;
+    right: 8px;
+  }
+
+  .wysime-toolbar-expanded .wysime-toolbar-mobile-toggle svg {
+    transform: rotate(180deg);
   }
 
   .wysime-editor {
@@ -877,5 +906,413 @@
       bottom: calc(var(--wysime-math-keyboard-height, min(50dvh, 420px)) + 8px);
       max-height: calc(100dvh - var(--wysime-math-keyboard-height, min(50dvh, 420px)) - 16px);
     }
+  }
+}
+
+/* v0.2.6 - layout: height modes, sticky toolbar, scrollable content area */
+.wysime-content {
+  position: relative;
+  min-width: 0;
+}
+
+.wysime-sticky-toolbar .wysime-toolbar {
+  position: sticky;
+  top: var(--wysime-sticky-offset, 0px);
+  z-index: 25;
+}
+
+.wysime-height-grow.wysime-has-max-height .wysime-content {
+  max-height: var(--wysime-max-height);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.wysime-height-fixed .wysime-content,
+.wysime-height-resizable .wysime-content {
+  height: var(--wysime-height, 420px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.wysime-height-resizable .wysime-content {
+  resize: vertical;
+  min-height: 120px;
+}
+
+.wysime-height-fixed .wysime-editor,
+.wysime-height-resizable .wysime-editor {
+  min-height: 100%;
+}
+
+.wysime-content,
+.wysime-shell > .wysime-content:last-child {
+  border-radius: 0 0 var(--wysime-radius) var(--wysime-radius);
+}
+
+.wysime-readonly.wysime-height-fixed .wysime-content,
+.wysime-readonly.wysime-height-resizable .wysime-content {
+  height: auto;
+  max-height: var(--wysime-height, 420px);
+  resize: none;
+}
+
+/* v0.2.6 - Markdown / WYSIWYG mode switch */
+.wysime-mode-switch {
+  display: inline-flex;
+  margin-left: auto;
+  padding: 2px;
+  gap: 2px;
+  border: 1px solid var(--wysime-border);
+  border-radius: 9px;
+  background: var(--wysime-bg);
+}
+
+.wysime-toolbar .wysime-mode-switch button {
+  min-height: 30px;
+  min-width: 32px;
+  padding: 4px 7px;
+}
+
+.wysime-toolbar .wysime-mode-switch button[aria-pressed="true"] {
+  background: var(--wysime-accent);
+  border-color: var(--wysime-accent);
+  color: var(--wysime-accent-contrast);
+}
+
+.wysime-mode-markdown .wysime-toolbar > :not(.wysime-mode-switch):not(.wysime-toolbar-mobile-toggle) {
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+.wysime-markdown-source {
+  display: block;
+  width: 100%;
+  min-height: var(--wysime-min-height, 280px);
+  box-sizing: border-box;
+  margin: 0;
+  padding: 18px 20px;
+  border: 0;
+  border-radius: 0 0 var(--wysime-radius) var(--wysime-radius);
+  outline: none;
+  resize: none;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--wysime-bg) 96%, var(--wysime-text));
+  color: var(--wysime-text);
+  font: 0.9rem/1.6 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 2;
+}
+
+.wysime-height-fixed .wysime-markdown-source,
+.wysime-height-resizable .wysime-markdown-source {
+  height: 100%;
+  min-height: 100%;
+  overflow: auto;
+}
+
+.wysime-markdown-source:focus-visible {
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--wysime-accent) 35%, transparent);
+}
+
+/* v0.2.6 - colour menus and swatches */
+.wysime-color-menu-content {
+  min-width: 252px;
+  gap: 10px;
+  padding: 10px;
+}
+
+.wysime-color-section {
+  display: grid;
+  gap: 8px;
+}
+
+.wysime-color-section + .wysime-color-section {
+  padding-top: 10px;
+  border-top: 1px solid var(--wysime-border);
+}
+
+.wysime-color-section-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--wysime-muted);
+  font-size: 0.82rem;
+  font-weight: 650;
+}
+
+.wysime-color-section-title svg {
+  width: 16px;
+  height: 16px;
+}
+
+.wysime-swatches {
+  display: grid;
+  grid-template-columns: repeat(6, 26px);
+  gap: 6px;
+}
+
+.wysime-toolbar .wysime-swatch,
+.wysime-popover .wysime-swatch,
+.wysime-swatch {
+  width: 26px;
+  min-width: 26px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--wysime-text) 18%, transparent);
+  border-radius: 6px;
+  background: var(--wysime-swatch);
+  cursor: pointer;
+}
+
+.wysime-swatch:hover,
+.wysime-swatch:focus-visible {
+  outline: 2px solid var(--wysime-accent);
+  outline-offset: 1px;
+}
+
+.wysime-color-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wysime-toolbar .wysime-color-actions button,
+.wysime-color-actions button {
+  width: auto;
+  min-height: 28px;
+  padding: 3px 8px;
+  border: 1px solid var(--wysime-border);
+  border-radius: 6px;
+  background: var(--wysime-bg);
+  color: var(--wysime-text);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.wysime-color-custom {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--wysime-muted);
+  font-size: 0.85rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.wysime-color-custom input[type="color"] {
+  width: 28px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--wysime-border);
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.wysime-editor mark {
+  padding: 0 0.1em;
+  border-radius: 2px;
+  color: inherit;
+}
+
+.wysime-editor mark:not([style]) {
+  background: #fef08a;
+}
+
+/* v0.2.6 - toolbar state */
+.wysime-toolbar button[aria-pressed="true"]:not([data-mode]) {
+  background: color-mix(in srgb, var(--wysime-accent) 14%, transparent);
+  border-color: color-mix(in srgb, var(--wysime-accent) 35%, transparent);
+}
+
+.wysime-toolbar-select {
+  max-width: 150px;
+}
+
+/* v0.2.6 - tables: colour panel and active cell */
+.wysime-editor [data-wysime-active-cell] {
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--wysime-accent) 55%, transparent);
+}
+
+.wysime-table-popover-actions button svg,
+.wysime-popover-actions button svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+}
+
+.wysime-table-scope {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--wysime-muted);
+  font-size: 0.88rem;
+}
+
+.wysime-table-scope select {
+  flex: 1;
+  padding: 5px 8px;
+  border: 1px solid var(--wysime-border);
+  border-radius: 6px;
+  background: var(--wysime-bg);
+  color: var(--wysime-text);
+  font: inherit;
+}
+
+/* v0.2.6 - charts and diagrams: edit control */
+.wysime-visual {
+  position: relative;
+}
+
+.wysime-visual-edit {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+  display: inline-grid;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  place-items: center;
+  border: 1px solid var(--wysime-border);
+  border-radius: 7px;
+  background: var(--wysime-bg);
+  color: var(--wysime-muted);
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.08);
+  cursor: pointer;
+}
+
+.wysime-visual-edit:hover,
+.wysime-visual-edit:focus-visible {
+  border-color: var(--wysime-border-strong);
+  background: var(--wysime-surface-hover);
+  color: var(--wysime-text);
+}
+
+.wysime-visual-edit:focus-visible {
+  outline: 2px solid var(--wysime-accent);
+  outline-offset: 1px;
+}
+
+.wysime-visual-edit svg {
+  width: 16px;
+  height: 16px;
+}
+
+.wysime-visual-canvas {
+  width: 100%;
+  min-width: 0;
+}
+
+/* v0.2.6 - images: selection, popover and management dialog */
+.wysime-editor img[data-wysime-active-image] {
+  outline: 2px solid var(--wysime-accent);
+  outline-offset: 2px;
+}
+
+.wysime-editor img[style*="float:left"],
+.wysime-editor img[style*="float: left"],
+.wysime-editor img[style*="float:right"],
+.wysime-editor img[style*="float: right"] {
+  margin-top: 4px;
+  margin-bottom: 8px;
+}
+
+.wysime-editor::after {
+  content: "";
+  display: block;
+  clear: both;
+}
+
+.wysime-image-popover .wysime-popover-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wysime-popover-actions .wysime-popover-danger {
+  color: var(--wysime-danger);
+}
+
+.wysime-dialog.wysime-image-dialog {
+  width: min(820px, calc(100vw - 24px));
+}
+
+.wysime-image-dialog-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 240px) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.wysime-image-dialog-preview {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 10px;
+  border: 1px dashed var(--wysime-border-strong);
+  border-radius: 8px;
+  background: var(--wysime-surface);
+}
+
+.wysime-image-dialog-preview img {
+  display: block;
+  max-width: 100%;
+  max-height: 220px;
+  margin: 0 auto;
+  object-fit: contain;
+  border-radius: 4px;
+}
+
+.wysime-image-dialog-preview figcaption,
+.wysime-field-help {
+  color: var(--wysime-muted);
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+
+.wysime-image-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.wysime-chip {
+  padding: 4px 10px;
+  border: 1px solid var(--wysime-border);
+  border-radius: 999px;
+  background: var(--wysime-bg);
+  color: var(--wysime-text);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.wysime-chip:hover {
+  background: var(--wysime-surface-hover);
+}
+
+.wysime-dialog-error {
+  margin: 14px 0 0;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--wysime-danger) 35%, var(--wysime-border));
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--wysime-danger) 7%, var(--wysime-bg));
+  color: var(--wysime-danger);
+  font-size: 0.9rem;
+}
+
+@media (max-width: 720px) {
+  .wysime-image-dialog-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .wysime-mode-switch {
+    margin-left: 0;
   }
 }

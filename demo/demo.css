@@ -19,11 +19,13 @@ button { font: inherit; }
 .demo-badges { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 .demo-badges span { padding: 7px 10px; border: 1px solid #d7dce4; border-radius: 999px; background: #fff; color: #475467; font-size: .84rem; }
 .demo-grid { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(340px, .85fr); gap: 18px; align-items: start; }
-.demo-panel { min-width: 0; border: 1px solid #d7dce4; border-radius: 14px; background: #fff; box-shadow: 0 12px 32px rgba(15,23,42,.06); overflow: hidden; }
+.demo-panel { min-width: 0; border: 1px solid #d7dce4; border-radius: 14px; background: #fff; box-shadow: 0 12px 32px rgba(15,23,42,.06); overflow: hidden; overflow: clip; }
 .demo-panel-header { min-height: 48px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border-bottom: 1px solid #e4e7ec; color: #475467; }
 .demo-actions { display: flex; gap: 7px; }
 .demo-actions button { padding: 6px 10px; border: 1px solid #d7dce4; border-radius: 7px; background: #fff; color: #344054; cursor: pointer; }
 .demo-actions button:hover { background: #f8fafc; }
+.demo-actions select { padding: 6px 8px; border: 1px solid #d7dce4; border-radius: 7px; background: #fff; color: #344054; font: inherit; cursor: pointer; }
+.demo-actions { flex-wrap: wrap; justify-content: flex-end; }
 .demo-panel-editor .wysime-shell { border: 0; border-radius: 0; }
 .demo-panel-editor .wysime-toolbar { border-radius: 0; }
 .demo-panel-source { position: sticky; top: 18px; }

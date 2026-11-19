@@ -5,16 +5,17 @@
  */
 import "./styles.css";
 
-export { WYSIMEditor } from "./editor.js";
+export { WYSIMEditor, DEFAULT_COLOR_PALETTE, DEFAULT_HIGHLIGHT_PALETTE, DEFAULT_TABLE_PALETTE } from "./editor.js";
 export { markdownToHtml, renderInline, stripFrontMatter } from "./markdown.js";
 export { htmlToMarkdown } from "./html-to-markdown.js";
-export { hydrateVisuals, parseNaturalChart, DEFAULT_VISUAL_RUNTIME } from "./visuals.js";
+export { hydrateVisuals, parseNaturalChart, splitChartSource, DEFAULT_VISUAL_RUNTIME } from "./visuals.js";
 export {
   sanitizeHtml,
   escapeHtml,
   escapeAttribute,
   isAllowedLinkUrl,
   isAllowedImageUrl,
+  normalizeColor,
   DEFAULT_SANITIZE_OPTIONS
 } from "./sanitize.js";
 

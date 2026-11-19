@@ -3,8 +3,8 @@
  * Copyright (c) 2026 Colin Timaxian
  * SPDX-License-Identifier: MIT
  */
-import { sanitizeHtml } from "./sanitize.js";
-import { decodeVisualSource } from "./visuals.js";
+import { sanitizeHtml, normalizeColor, readImageLayout } from "./sanitize.js";
+import { decodeVisualSource, createMathPlaceholder } from "./visuals.js";
 
 function normalizeText(value) {
   return String(value ?? "").replace(/\u00a0/g, " ");
@@ -14,9 +14,19 @@ function escapeTableCell(value) {
   return String(value || "").replace(/\|/g, "\\|").replace(/\n+/g, " ").trim();
 }
 
-function imageWidth(node) {
-  const width = String(node.style?.width || node.getAttribute("width") || "").trim();
-  return /^\d{1,4}(?:%|px)$/.test(width) ? width : "";
+function imageAttributes(node) {
+  const { width, align } = readImageLayout(node);
+  const parts = [];
+  if (width) parts.push(`width=${width}`);
+  if (align && align !== "left") parts.push(`align=${align}`);
+  return parts.length ? `{${parts.join(" ")}}` : "";
+}
+
+function inlineColors(node) {
+  return {
+    color: normalizeColor(node.style?.color || ""),
+    background: normalizeColor(node.style?.backgroundColor || "")
+  };
 }
 
 function inlineChildren(node, context) {
@@ -48,13 +58,26 @@ function inlineNode(node, context = {}) {
     return href ? `[${content || href}](${href}${title ? ` "${title.replace(/"/g, '\\"')}"` : ""})` : content;
   }
   if (tag === "IMG") {
-    const src = node.getAttribute("src") || "";
-    const alt = node.getAttribute("alt") || "image";
-    const width = imageWidth(node);
-    return `![${alt}](${src})${width ? `{width=${width}}` : ""}`;
+    const src = (node.getAttribute("src") || "").replace(/\s/g, "%20").replace(/\)/g, "%29");
+    const alt = (node.getAttribute("alt") || "image").replace(/[[\]\n]/g, " ").trim() || "image";
+    const title = (node.getAttribute("title") || "").replace(/["\n]/g, "'").trim();
+    return `![${alt}](${src}${title ? ` "${title}"` : ""})${imageAttributes(node)}`;
   }
   if (tag === "INPUT" && node.type === "checkbox") return `[${node.checked ? "x" : " "}] `;
-  if (tag === "SPAN" || tag === "SMALL") return content;
+  if (tag === "MARK") {
+    const { background } = inlineColors(node);
+    if (!content) return "";
+    return background ? `<mark style="background-color:${background}">${content}</mark>` : `<mark>${content}</mark>`;
+  }
+  if (tag === "SPAN") {
+    const { color, background } = inlineColors(node);
+    if (!content || (!color && !background)) return content;
+    let output = content;
+    if (background) output = `<mark style="background-color:${background}">${output}</mark>`;
+    if (color) output = `<span style="color:${color}">${output}</span>`;
+    return output;
+  }
+  if (tag === "SMALL") return content;
 
   return content;
 }
@@ -94,13 +117,30 @@ function tableToMarkdown(table) {
   const firstCells = Array.from(rows[0].children);
   const hasHeaderRow = firstCells.length > 0 && firstCells.every((cell) => cell.tagName === "TH");
   const hasHeaderColumn = rows.slice(1).some((row) => row.children[0]?.tagName === "TH");
+  const hasCellColors = Array.from(table.querySelectorAll("th,td")).some((cell) => normalizeColor(cell.style?.backgroundColor || ""));
 
-  if (!hasHeaderRow || hasHeaderColumn) {
+  if (!hasHeaderRow || hasHeaderColumn || hasCellColors) {
     const clone = table.cloneNode(true);
     clone.classList.remove("wysime-table-active");
     if (!clone.classList.length) clone.removeAttribute("class");
-    clone.querySelectorAll("[contenteditable]").forEach((node) => node.removeAttribute("contenteditable"));
-    return clone.outerHTML;
+    clone.querySelectorAll("[contenteditable]:not([data-wysime-kind])").forEach((node) => node.removeAttribute("contenteditable"));
+    clone.querySelectorAll("[data-wysime-ui]").forEach((node) => node.remove());
+    clone.querySelectorAll('[data-wysime-kind="math"]').forEach((node) => {
+      const source = decodeVisualSource(node.getAttribute("data-wysime-source") || "");
+      const template = document.createElement("template");
+      template.innerHTML = createMathPlaceholder(source, node.getAttribute("data-wysime-display") === "block");
+      node.replaceWith(template.content);
+    });
+    clone.querySelectorAll(".wysime-cell-selected").forEach((node) => {
+      node.classList.remove("wysime-cell-selected");
+      if (!node.classList.length) node.removeAttribute("class");
+    });
+    clone.querySelectorAll("th,td").forEach((cell) => {
+      const background = normalizeColor(cell.style?.backgroundColor || "");
+      if (background) cell.setAttribute("style", `background-color:${background}`);
+      else cell.removeAttribute("style");
+    });
+    return clone.outerHTML.replace(/\n+/g, " ");
   }
 
   const values = rows.map((row) => Array.from(row.children).map((cell) => escapeTableCell(inlineChildren(cell))));
@@ -159,7 +199,7 @@ function blockNode(node) {
   }
   const align = String(node.style?.textAlign || "").toLowerCase();
 
-  if (/^H[1-4]$/.test(tag)) {
+  if (/^H[1-6]$/.test(tag)) {
     const content = inlineChildren(node).trim();
     if (["center", "right", "justify"].includes(align)) return `<${tag.toLowerCase()} style="text-align:${align}">${content}</${tag.toLowerCase()}>`;
     return `${"#".repeat(Number(tag[1]))} ${content}`;
@@ -197,7 +237,7 @@ function blockNode(node) {
     return containerToMarkdown(node);
   }
 
-  if (["STRONG", "B", "EM", "I", "U", "DEL", "S", "SUB", "SUP", "CODE", "A", "IMG", "SPAN", "SMALL"].includes(tag)) {
+  if (["STRONG", "B", "EM", "I", "U", "DEL", "S", "SUB", "SUP", "CODE", "A", "IMG", "SPAN", "SMALL", "MARK"].includes(tag)) {
     return inlineNode(node);
   }
 
