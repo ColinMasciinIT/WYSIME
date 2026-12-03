@@ -44,7 +44,7 @@ Le contenu enregistré reste du **Markdown lisible**, transportable et versionna
 La relation d’Einstein est $E = mc^2$.
 
 $$
-x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}
+x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}
 $$
 
 ## Graphique
@@ -63,6 +63,13 @@ Mars: 18200
 flowchart LR
   A[Markdown] --> B[WYSIME]
   B --> C[Rendu visuel]
+\`\`\`
+
+## Vidéo
+
+\`\`\`video
+https://www.youtube.com/watch?v=aqz-KE-bpKQ
+title: Big Buck Bunny (Blender Foundation, CC BY 3.0)
 \`\`\`
 
 ## Exemple de code
@@ -120,7 +127,7 @@ Stored content remains **readable Markdown** that can be moved between systems a
 Einstein’s relation is $E = mc^2$.
 
 $$
-x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}
+x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}
 $$
 
 ## Chart
@@ -139,6 +146,13 @@ March: 18200
 flowchart LR
   A[Markdown] --> B[WYSIME]
   B --> C[Visual rendering]
+\`\`\`
+
+## Video
+
+\`\`\`video
+https://www.youtube.com/watch?v=aqz-KE-bpKQ
+title: Big Buck Bunny (Blender Foundation, CC BY 3.0)
 \`\`\`
 
 ## Code example

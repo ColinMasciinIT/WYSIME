@@ -11,6 +11,7 @@ const sourceFiles = [
   "src/sanitize.js",
   "src/dialogs.js",
   "src/visuals.js",
+  "src/video.js",
   "src/i18n.js",
   "src/icons.js",
   "src/index.js"

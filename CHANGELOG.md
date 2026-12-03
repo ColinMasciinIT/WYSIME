@@ -2,6 +2,33 @@
 
 All notable WYSIME releases are documented in this file.
 
+## [0.2.7] - 2026-11-19
+
+### Fixed
+
+- **Equations, charts and diagrams disappeared after switching to Markdown mode and back.** Controlled HTML tables are written on a single line (tables with cell colours or header columns), but the parser only looked for `</table>` from the next line on, so the table swallowed the rest of the document, which was then shown as raw text. A table now ends on the first line that closes it, including its opening line, and a table without `</table>` can no longer swallow the document.
+- When returning to WYSIWYG, the editing area is shown again before visuals are re-rendered, so size-aware renderers (Vega `container` width, Mermaid) measure the real layout.
+- Demo: the example equation used `\frac` inside a JavaScript template literal (read as a form feed); it now renders correctly.
+
+### Added
+
+- **Video player** (no upload, links only): toolbar button with its own icon and a dialog that recognizes YouTube, Dailymotion, Vimeo and direct `https` video files (`.mp4`, `.webm`, `.ogg`, `.m4v`, or same-site paths). Stored in Markdown as a fenced block:
+
+  ````markdown
+  ```video
+  https://www.youtube.com/watch?v=dQw4w9WgXcQ
+  title: Optional title
+  ```
+  ````
+
+  Options `videos` and `videoProviders`, hook `videoDialog`, pencil control to edit an existing video, exports `resolveVideoUrl()`, `parseVideoSource()`, `buildVideoSource()`, `hydrateVideos()` and `VIDEO_PROVIDERS`.
+
+### Security
+
+- Video embeds never reuse the URL typed by the user: the provider and the video id are validated with strict patterns and the player URL is rebuilt (`youtube-nocookie.com`, `player.vimeo.com?dnt=1`, `geo.dailymotion.com`). Look-alike domains, other schemes and malformed ids are rejected.
+- Players are created with DOM APIs at render time; `<iframe>` is still refused by the sanitizer. Iframes are sandboxed (no top navigation, no forms), lazy-loaded, limited to `encrypted-media; picture-in-picture; fullscreen`, with `strict-origin-when-cross-origin` referrers.
+- `getHtml()` exports videos as a plain link fallback; hosts render players with `hydrateVisuals()` / `hydrateVideos()`.
+
 ## [0.2.6] - 2026-11-18
 
 ### Added

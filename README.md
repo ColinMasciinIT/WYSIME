@@ -24,7 +24,9 @@ The standalone library is deliberately host-agnostic: it contains no application
 
 ## Status
 
-`0.2.6` focuses on interface management and text appearance: an inline WYSIWYG/Markdown switch replaces the Markdown modal, the toolbar stays reachable while scrolling, the editing area can grow, keep a fixed height or be resized by the user, charts and diagrams get a pencil edit control, images get a management dialog, and text colour, highlighting, table cell backgrounds and six heading levels are available. The release also hardens the sanitizer and fixes an XSS vector in chart/diagram error messages (see [`CHANGELOG.md`](./CHANGELOG.md)).
+`0.2.7` fixes equations, charts and diagrams that disappeared after a Markdown/WYSIWYG round trip when a coloured table was present, and adds a video player for YouTube, Dailymotion, Vimeo and video file links (no upload).
+
+`0.2.6` focused on interface management and text appearance: an inline WYSIWYG/Markdown switch replaces the Markdown modal, the toolbar stays reachable while scrolling, the editing area can grow, keep a fixed height or be resized by the user, charts and diagrams get a pencil edit control, images get a management dialog, and text colour, highlighting, table cell backgrounds and six heading levels are available. The release also hardens the sanitizer and fixes an XSS vector in chart/diagram error messages (see [`CHANGELOG.md`](./CHANGELOG.md)).
 
 The editor is usable, but the API and Markdown serialization rules may still evolve during the `0.x` series.
 
@@ -53,7 +55,8 @@ The editor is usable, but the API and Markdown serialization rules may still evo
 - MathLive equation input with LaTeX Markdown storage and KaTeX rendering.
 - Vega-Lite/Vega-Embed data charts through a compact human-readable `chart` block.
 - Mermaid diagrams with a dedicated visual insertion workflow.
-- Pencil controls to edit existing equations, charts and diagrams.
+- Pencil controls to edit existing equations, charts, diagrams and videos.
+- Video player from a link (YouTube, Dailymotion, Vimeo, `https` video files) with privacy-enhanced, sandboxed embeds; videos are never uploaded.
 - French and English interface through `locale: "fr" | "en"`.
 - Bilingual French/English demo.
 - No hard-coded backend.
@@ -168,6 +171,8 @@ new WYSIMEditor("#content", {
 | `colorPalette` | string[] | 12 colours | Text colour swatches (`#rgb`/`#rrggbb`) |
 | `highlightPalette` | string[] | 8 colours | Highlight swatches |
 | `tablePalette` | string[] | 8 colours | Table background swatches |
+| `videos` | boolean | `true` | Show the video button and render ```` ```video ```` blocks as players |
+| `videoProviders` | string[] | `["youtube", "dailymotion", "vimeo", "file"]` | Accepted video sources |
 | `markdownMode` | boolean | `true` | Show the WYSIWYG / Markdown switch |
 | `initialMode` | `"wysiwyg" \| "markdown"` | `"wysiwyg"` | Mode used when the editor opens |
 | `heightMode` | `"grow" \| "fixed" \| "resizable"` | `"grow"` | Grow with the content, keep a fixed height, or let the user resize the area |
@@ -194,6 +199,7 @@ new WYSIMEditor("#content", {
 | `equationDialog` | function | built-in | Replace the equation dialog |
 | `visualDialog` | function | built-in | Replace the chart/diagram dialog (receives `initial` and `mode: "edit"` when editing) |
 | `imageDialog` | function | built-in | Replace the image management dialog |
+| `videoDialog` | function | built-in | Replace the video dialog; receives the current source and `{ locale, providers, mode }`, resolves to `{ source }` |
 
 CSS lengths accept `px`, `rem`, `em`, `%`, `vh`, `dvh`, `svh` and `lvh`; numbers are pixels. Any other value falls back to the default.
 
@@ -266,6 +272,15 @@ Text colour and highlighting:
 A <span style="color:#d92d20">red</span> word and a <mark style="background-color:#fef08a">highlighted</mark> one.
 ```
 
+Video (link only, rendered as a player in WYSIME, as a code block elsewhere):
+
+````markdown
+```video
+https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=30s
+title: Product demo
+```
+````
+
 Table cell backgrounds are stored in a controlled HTML table (`<td style="background-color:#dcfce7">`), because GFM tables cannot hold colours.
 
 Controlled alignment:
@@ -283,7 +298,8 @@ WYSIME treats generated and pasted HTML as untrusted content:
 3. A second policy restricts link/image URL schemes (control characters hidden in schemes are ignored), rebuilds inline styles from strict patterns (alignment, image layout, `#rrggbb` colours), drops non-checkbox inputs and reserves non-editable islands for WYSIME visuals.
 4. Rich HTML pasted **or dropped** into the editing surface is sanitized before insertion.
 5. Chart and diagram error messages are rendered as text, never as HTML.
-6. Uploads remain the responsibility of the host application and must be validated server-side.
+6. Video players are built from a validated provider id (never from the raw URL), created outside the sanitizer and sandboxed; `<iframe>` remains forbidden in content.
+7. Uploads remain the responsibility of the host application and must be validated server-side.
 
 See [`SECURITY.md`](./SECURITY.md).
 
@@ -324,6 +340,7 @@ WYSIME/
 │   ├── sanitize.js
 │   ├── dialogs.js
 │   ├── visuals.js
+│   ├── video.js
 │   ├── i18n.js
 │   ├── icons.js
 │   ├── styles.css

@@ -81,6 +81,16 @@ export interface ImageDialogResult {
   src?: string;
 }
 
+export type VideoProvider = "youtube" | "dailymotion" | "vimeo" | "file";
+
+export interface ResolvedVideo {
+  provider: VideoProvider;
+  id: string;
+  start: number;
+  embedUrl: string;
+  watchUrl: string;
+}
+
 export type EditorMode = "wysiwyg" | "markdown";
 export type HeightMode = "grow" | "fixed" | "resizable";
 /** A number (pixels) or a CSS length in px, rem, em, %, vh, dvh, svh or lvh. */
@@ -102,6 +112,8 @@ export interface EditorOptions {
   diagrams?: boolean;
   textColors?: boolean;
   tableColors?: boolean;
+  videos?: boolean;
+  videoProviders?: VideoProvider[];
   colorPalette?: string[];
   highlightPalette?: string[];
   tablePalette?: string[];
@@ -136,6 +148,7 @@ export interface EditorOptions {
     initial?: VisualDialogResult;
     mode?: "insert" | "edit";
   }) => Promise<VisualDialogResult | null>;
+  videoDialog?: (source: string, options: { locale: "fr" | "en"; providers: VideoProvider[]; mode?: "insert" | "edit" }) => Promise<{ source: string } | null>;
   imageDialog?: (image: HTMLImageElement, options: { locale: "fr" | "en"; sanitizeOptions: SanitizerOptions }) => Promise<ImageDialogResult | null>;
 }
 
@@ -193,5 +206,10 @@ export function fileToDataUrl(file: File): Promise<string | ArrayBuffer | null>;
 
 export const DEFAULT_VISUAL_RUNTIME: Readonly<Required<VisualRuntimeOptions>>;
 export function parseNaturalChart(source: string): Record<string, unknown>;
+export const VIDEO_PROVIDERS: readonly VideoProvider[];
+export function resolveVideoUrl(url: string, options?: { providers?: VideoProvider[] }): ResolvedVideo | null;
+export function parseVideoSource(source: string): { url: string; title: string };
+export function buildVideoSource(video: { url: string; title?: string }): string;
+export function hydrateVideos(root: Element, options?: { videos?: boolean; videoProviders?: VideoProvider[] }): void;
 export function splitChartSource(source: string): { type: string; title: string; unit: string; data: string };
-export function hydrateVisuals(root: Element, options?: { equations?: boolean; charts?: boolean; diagrams?: boolean; visualRuntime?: VisualRuntimeOptions; locale?: "fr" | "en"; editControls?: boolean }): Promise<void>;
+export function hydrateVisuals(root: Element, options?: { equations?: boolean; charts?: boolean; diagrams?: boolean; visualRuntime?: VisualRuntimeOptions; locale?: "fr" | "en"; editControls?: boolean; videos?: boolean; videoProviders?: VideoProvider[] }): Promise<void>;

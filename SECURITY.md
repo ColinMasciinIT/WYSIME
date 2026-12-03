@@ -33,6 +33,14 @@ Integrator checklist:
 - `markdownToHtml(markdown, { sanitize: false })` returns unsanitized HTML and must only be used on trusted input;
 - run `npm audit --omit=dev` as part of your release process.
 
+### Video embeds (0.2.7)
+
+- Only YouTube, Dailymotion, Vimeo and direct `https` (or same-site) video files are accepted; `videoProviders` can narrow the list.
+- The typed URL is parsed with `URL`, the host must match exactly, the id must match a strict pattern, and the player URL is rebuilt from the id (`www.youtube-nocookie.com/embed/…`, `player.vimeo.com/video/…?dnt=1`, `geo.dailymotion.com/player.html?video=…`).
+- `<iframe>` is not in the sanitizer allowlist: players are created with DOM APIs when visuals are hydrated, with `sandbox="allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox"`, `allow="encrypted-media; picture-in-picture; fullscreen"`, `loading="lazy"` and `referrerpolicy="strict-origin-when-cross-origin"`.
+- Embedding a third-party player lets that provider see the visitor's IP address and set its own storage; disable `videos` or restrict `videoProviders` if that is not acceptable for your audience.
+- CSP: allow `frame-src https://www.youtube-nocookie.com https://player.vimeo.com https://geo.dailymotion.com` and `media-src` for the hosts of your video files.
+
 ### Fixed in 0.2.6
 
 - **Stored XSS in chart/diagram error messages** (0.2.0 – 0.2.5): the message of a failing ```` ```chart ```` or ```` ```mermaid ```` block could echo user input and was inserted with `innerHTML`. A Markdown document containing a crafted chart row could execute script when opened in the editor or rendered with `hydrateVisuals()`. Messages are now inserted with `textContent`.

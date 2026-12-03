@@ -193,7 +193,7 @@ function blockNode(node) {
     const source = decodeVisualSource(node.getAttribute("data-wysime-source") || "");
     return node.getAttribute("data-wysime-display") === "block" ? "$$\n" + source + "\n$$" : "$" + source + "$";
   }
-  if (visualKind === "chart" || visualKind === "mermaid") {
+  if (visualKind === "chart" || visualKind === "mermaid" || visualKind === "video") {
     const source = decodeVisualSource(node.getAttribute("data-wysime-source") || "");
     return "```" + visualKind + "\n" + source + "\n```";
   }

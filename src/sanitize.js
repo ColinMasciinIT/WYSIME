@@ -22,7 +22,7 @@ const DEFAULT_ALLOWED_ATTR = [
   "data-wysime-kind", "data-wysime-source", "data-wysime-display"
 ];
 
-const VISUAL_KINDS = new Set(["math", "chart", "mermaid"]);
+const VISUAL_KINDS = new Set(["math", "chart", "mermaid", "video"]);
 const ALIGNABLE_BLOCKS = new Set(["P", "H1", "H2", "H3", "H4", "H5", "H6", "LI", "BLOCKQUOTE"]);
 
 export const IMAGE_ALIGNMENTS = Object.freeze(["left", "center", "right", "float-left", "float-right"]);

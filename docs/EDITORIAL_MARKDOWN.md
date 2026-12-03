@@ -89,6 +89,17 @@ Since v0.2.6 the attribute block also accepts an alignment, and images may carry
 
 The editor UI defaults inserted images to `60%` width. Click an image to open its toolbar (edit, delete), or double-click it to open the image management dialog directly.
 
+## Videos (v0.2.7)
+
+````markdown
+```video
+https://www.youtube.com/watch?v=dQw4w9WgXcQ
+title: Optional caption
+```
+````
+
+The first line is the video link (YouTube, Dailymotion, Vimeo or an `https` video file); `title:` is optional. Other Markdown renderers simply show the link as a code block.
+
 ## Text colour and highlighting (v0.2.6)
 
 Colours are stored as a minimal, controlled inline HTML subset:

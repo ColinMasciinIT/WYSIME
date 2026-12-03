@@ -1316,3 +1316,60 @@
     margin-left: 0;
   }
 }
+
+/* v0.2.7 - video embeds */
+.wysime-video {
+  margin: 14px 0;
+}
+
+.wysime-video-frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 8px;
+  background: #0b0f17;
+}
+
+.wysime-video-frame iframe,
+.wysime-video-frame video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #0b0f17;
+}
+
+.wysime-video-caption {
+  margin-top: 6px;
+  color: var(--wysime-muted);
+  font-size: 0.88rem;
+  text-align: center;
+}
+
+.wysime-video-fallback {
+  padding: 14px 16px;
+  border: 1px dashed var(--wysime-border-strong);
+  border-radius: 8px;
+  background: var(--wysime-surface);
+}
+
+.wysime-video-unsupported {
+  color: var(--wysime-muted);
+}
+
+.wysime-video .wysime-visual-edit {
+  z-index: 3;
+}
+
+.wysime-video-detected {
+  min-height: 1.3em;
+  margin: 0;
+  color: var(--wysime-danger);
+  font-size: 0.88rem;
+}
+
+.wysime-video-detected.is-valid {
+  color: var(--wysime-success, #027a48);
+}

@@ -9,6 +9,7 @@ export { WYSIMEditor, DEFAULT_COLOR_PALETTE, DEFAULT_HIGHLIGHT_PALETTE, DEFAULT_
 export { markdownToHtml, renderInline, stripFrontMatter } from "./markdown.js";
 export { htmlToMarkdown } from "./html-to-markdown.js";
 export { hydrateVisuals, parseNaturalChart, splitChartSource, DEFAULT_VISUAL_RUNTIME } from "./visuals.js";
+export { resolveVideoUrl, parseVideoSource, buildVideoSource, hydrateVideos, VIDEO_PROVIDERS } from "./video.js";
 export {
   sanitizeHtml,
   escapeHtml,

@@ -44,6 +44,7 @@ const FR = Object.freeze({
     steps: "Procédure",
     markdownPreview: "Afficher le Markdown généré",
     textColors: "Couleur du texte et surlignage",
+    video: "Insérer une vidéo",
     editorMode: "Mode d’édition",
     modeWysiwyg: "Mode visuel (WYSIWYG)",
     modeMarkdown: "Mode Markdown",
@@ -59,6 +60,17 @@ const FR = Object.freeze({
     removeHighlight: "Retirer le surlignage",
     custom: "Couleur personnalisée",
     swatch: (color) => `Couleur ${color}`
+  },
+  video: {
+    title: "Insérer une vidéo",
+    editTitle: "Modifier la vidéo",
+    url: "Adresse de la vidéo",
+    urlHelp: "YouTube, Dailymotion, Vimeo ou fichier vidéo en https (.mp4, .webm, .ogg). Les vidéos ne sont pas envoyées : seul le lien est enregistré.",
+    titleField: "Titre (optionnel)",
+    detected: (provider, detail) => `${provider} reconnu${detail ? ` · ${detail}` : ""}`,
+    start: (seconds) => `début à ${seconds} s`,
+    invalid: (providers) => `Adresse non reconnue. Sources acceptées : ${providers}.`,
+    file: "fichier vidéo"
   },
   markdownSource: {
     aria: "Source Markdown modifiable",
@@ -239,6 +251,7 @@ const EN = Object.freeze({
     steps: "Procedure",
     markdownPreview: "View generated Markdown",
     textColors: "Text color and highlight",
+    video: "Insert video",
     editorMode: "Editing mode",
     modeWysiwyg: "Visual mode (WYSIWYG)",
     modeMarkdown: "Markdown mode",
@@ -254,6 +267,17 @@ const EN = Object.freeze({
     removeHighlight: "Remove highlight",
     custom: "Custom color",
     swatch: (color) => `Color ${color}`
+  },
+  video: {
+    title: "Insert video",
+    editTitle: "Edit video",
+    url: "Video URL",
+    urlHelp: "YouTube, Dailymotion, Vimeo or an https video file (.mp4, .webm, .ogg). Videos are not uploaded: only the link is stored.",
+    titleField: "Title (optional)",
+    detected: (provider, detail) => `${provider} detected${detail ? ` · ${detail}` : ""}`,
+    start: (seconds) => `starts at ${seconds} s`,
+    invalid: (providers) => `Unrecognized URL. Accepted sources: ${providers}.`,
+    file: "video file"
   },
   markdownSource: {
     aria: "Editable Markdown source",

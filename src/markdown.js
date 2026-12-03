@@ -15,6 +15,7 @@ import {
   imageLayoutStyle
 } from "./sanitize.js";
 import { createMathPlaceholder, createVisualPlaceholder } from "./visuals.js";
+import { createVideoPlaceholder } from "./video.js";
 
 const CALLOUTS = {
   info: { title: "Information", className: "info" },
@@ -335,6 +336,8 @@ function renderBlocks(markdown, options = {}) {
         output.push(createVisualPlaceholder("chart", source));
       } else if (languageName === "mermaid" && options.diagrams !== false) {
         output.push(createVisualPlaceholder("mermaid", source));
+      } else if (languageName === "video" && options.videos !== false) {
+        output.push(createVideoPlaceholder(source, { videoProviders: options.videoProviders }));
       } else {
         const language = fence[1] ? ` class="language-${escapeAttribute(fence[1])}"` : "";
         output.push(`<pre><code${language}>${escapeHtml(source)}</code></pre>`);
@@ -359,15 +362,14 @@ function renderBlocks(markdown, options = {}) {
     }
 
     if (/^<table(?:\s|>)/i.test(line.trim())) {
-      const raw = [line];
-      index += 1;
-      while (index < lines.length) {
-        raw.push(lines[index]);
-        const done = /<\/table>\s*$/i.test(lines[index].trim());
-        index += 1;
-        if (done) break;
-      }
-      output.push(raw.join("\n"));
+      // A controlled HTML table ends on the first line closing it, which may be the opening line
+      // itself (WYSIME writes tables on one line). Without a closing tag only the first line is
+      // taken, so a malformed table can never swallow the rest of the document.
+      let end = index;
+      while (end < lines.length && !/<\/table>\s*$/i.test(lines[end].trim())) end += 1;
+      if (end >= lines.length) end = index;
+      output.push(lines.slice(index, end + 1).join("\n"));
+      index = end + 1;
       continue;
     }
 

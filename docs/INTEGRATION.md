@@ -152,6 +152,32 @@ The mode can be changed at runtime with `editor.setHeightMode(mode, { height, mi
 
 The sticky toolbar uses `position: sticky`; it only works if no ancestor of the editor sets `overflow: hidden`, `auto` or `scroll`. Replace a decorative `overflow: hidden` by `overflow: clip` (which does not create a scroll container), or use `fixed` / `resizable`.
 
+## Videos
+
+The video button asks for a link; nothing is uploaded. Accepted sources: YouTube (`watch`, `youtu.be`, `shorts`, `embed`, `live`, with `t=`), Dailymotion (`video/…`, `dai.ly`), Vimeo (including unlisted links) and direct `https` video files (`.mp4`, `.webm`, `.ogg`, `.m4v`) or same-site paths. The link is normalized and stored as:
+
+````markdown
+```video
+https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=30s
+title: Optional caption
+```
+````
+
+```javascript
+new WYSIMEditor("#content", { videoProviders: ["youtube", "file"] }); // narrow the sources
+new WYSIMEditor("#content", { videos: false });                       // disable the feature
+```
+
+To display videos outside the editor, render the Markdown then hydrate it:
+
+```javascript
+import { markdownToHtml, hydrateVisuals } from "wysime";
+article.innerHTML = markdownToHtml(markdown);
+await hydrateVisuals(article, { editControls: false });
+```
+
+Add the player hosts to your CSP `frame-src` (see [`SECURITY.md`](../SECURITY.md)).
+
 ## WYSIWYG and Markdown modes
 
 The two-icon switch at the end of the toolbar toggles between the visual editor and the raw Markdown source, inside the same editing area. Markdown typed in source mode is emitted through `onChange`, `wysime:change` and the synchronized `<textarea>` as you type. Returning to WYSIWYG re-renders the Markdown.

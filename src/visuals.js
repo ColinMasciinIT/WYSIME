@@ -3,6 +3,7 @@
  * Copyright (c) 2026 Colin Timaxian
  * SPDX-License-Identifier: MIT
  */
+import { hydrateVideos } from "./video.js";
 
 export const DEFAULT_VISUAL_RUNTIME = Object.freeze({
   mathlive: "https://cdn.jsdelivr.net/npm/mathlive@0.111.0/+esm",
@@ -49,8 +50,8 @@ export function createVisualPlaceholder(kind, source) {
 const PENCIL_ICON = '<svg viewBox="0 0 18 18" aria-hidden="true" focusable="false"><path d="M4 12.7 3.3 15l2.3-.7 7.7-7.7-1.6-1.6L4 12.7Z" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linejoin="round"/><path d="m10.7 6 1.6-1.6a1.2 1.2 0 0 1 1.7 0l.6.6a1.2 1.2 0 0 1 0 1.7L13 8.3" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"/></svg>';
 
 const EDIT_LABELS = {
-  fr: { math: "Modifier la formule", chart: "Modifier le graphique", mermaid: "Modifier le diagramme" },
-  en: { math: "Edit equation", chart: "Edit chart", mermaid: "Edit diagram" }
+  fr: { math: "Modifier la formule", chart: "Modifier le graphique", mermaid: "Modifier le diagramme", video: "Modifier la vidéo" },
+  en: { math: "Edit equation", chart: "Edit chart", mermaid: "Edit diagram", video: "Edit video" }
 };
 
 function editLabel(kind, locale) {
@@ -204,6 +205,13 @@ export async function ensureMathLive(runtime = {}) {
 export async function hydrateVisuals(root, options = {}) {
   if (!root) return;
   const runtime = { ...DEFAULT_VISUAL_RUNTIME, ...(options.visualRuntime || {}) };
+
+  if (options.videos !== false) {
+    hydrateVideos(root, options);
+    if (options.editControls !== false) {
+      root.querySelectorAll('[data-wysime-kind="video"]').forEach((node) => ensureEditButton(node, "video", options.locale));
+    }
+  }
 
   if (options.equations !== false) {
     const mathNodes = Array.from(root.querySelectorAll('[data-wysime-kind="math"]'));

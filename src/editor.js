@@ -31,6 +31,7 @@ import {
   currentBlockType,
   isInlineActive
 } from "./dom.js";
+import { createVideoPlaceholder, resetVideoNodes, VIDEO_PROVIDERS } from "./video.js";
 import {
   openCodeDialog,
   openTableDialog,
@@ -39,6 +40,7 @@ import {
   openStepsDialog,
   openImagePropertiesDialog,
   openEquationDialog,
+  openVideoDialog,
   openVisualDialog,
   showErrorDialog
 } from "./dialogs.js";
@@ -68,6 +70,8 @@ const DEFAULT_OPTIONS = Object.freeze({
   diagrams: true,
   textColors: true,
   tableColors: true,
+  videos: true,
+  videoProviders: VIDEO_PROVIDERS,
   markdownMode: true,
   initialMode: "wysiwyg",
   heightMode: "grow",
@@ -142,6 +146,7 @@ function toolbarHtml(options = {}) {
     charts = true,
     diagrams = true,
     textColors = true,
+    videos = true,
     markdownMode = true,
     messages = getMessages("fr")
   } = options;
@@ -193,6 +198,7 @@ function toolbarHtml(options = {}) {
       <button type="button" data-action="code-block" title="${escapeAttribute(t.codeBlock)}" aria-label="${escapeAttribute(t.codeBlock)}">${icons.code}</button>
       ${equations ? `<button type="button" data-action="equation" title="${escapeAttribute(t.equation)}" aria-label="${escapeAttribute(t.equation)}">${icons.equation}</button>` : ""}
       ${(charts || diagrams) ? `<button type="button" data-action="visual" title="${escapeAttribute(t.visual)}" aria-label="${escapeAttribute(t.visual)}">${icons.visual}</button>` : ""}
+      ${videos ? `<button type="button" data-action="video" title="${escapeAttribute(t.video)}" aria-label="${escapeAttribute(t.video)}">${icons.video}</button>` : ""}
       ${images ? `<label class="wysime-upload-button" title="${escapeAttribute(t.image)}" aria-label="${escapeAttribute(t.image)}">${icons.image}<input data-image-input type="file" accept="image/png,image/jpeg,image/gif,image/webp"></label>` : ""}
       <button type="button" data-action="table" title="${escapeAttribute(t.table)}" aria-label="${escapeAttribute(t.table)}">${icons.table}</button>
       <button type="button" data-action="link" title="${escapeAttribute(t.link)}" aria-label="${escapeAttribute(t.link)}">${icons.link}</button>
@@ -393,7 +399,7 @@ export class WYSIMEditor {
       if (visualEdit) {
         event.preventDefault();
         event.stopPropagation();
-        const visualNode = visualEdit.closest('[data-wysime-kind="chart"],[data-wysime-kind="mermaid"]');
+        const visualNode = visualEdit.closest('[data-wysime-kind="chart"],[data-wysime-kind="mermaid"],[data-wysime-kind="video"]');
         if (visualNode && this.editor.contains(visualNode)) await this.editVisualNode(visualNode);
         return;
       }
@@ -674,16 +680,20 @@ export class WYSIMEditor {
       this.markdownSource.value = markdown;
       this.mode = "markdown";
     } else {
-      const markdown = this.markdownSource.value;
       this.mode = "wysiwyg";
-      this.renderMarkdown(markdown);
-      this.sync({ emit: true });
     }
 
     const markdownMode = this.mode === "markdown";
     this.host.classList.toggle("wysime-mode-markdown", markdownMode);
     this.editor.classList.toggle("wysime-hidden", markdownMode);
     this.markdownSource.classList.toggle("wysime-hidden", !markdownMode);
+
+    if (!markdownMode) {
+      // The editor is visible again before visuals are rendered, so size-aware renderers
+      // (Vega "container" width, Mermaid) measure the real layout.
+      this.renderMarkdown(this.markdownSource.value);
+      this.sync({ emit: true });
+    }
     this.toolbar?.querySelectorAll("[data-mode]").forEach((button) => {
       button.setAttribute("aria-pressed", String(button.dataset.mode === this.mode));
     });
@@ -752,6 +762,18 @@ export class WYSIMEditor {
       return;
     }
 
+    if (action === "video" && this.options.videos) {
+      const result = await (this.options.videoDialog || openVideoDialog)("", {
+        locale: this.options.locale,
+        providers: this.options.videoProviders
+      });
+      if (result?.source) {
+        this.insertHtml(createVideoPlaceholder(result.source, { videoProviders: this.options.videoProviders }), actionRange);
+        await this.hydrateVisuals();
+      }
+      return;
+    }
+
     if (action === "task") {
       this.savedRange = insertTask(this.editor, actionRange, selection || this.messages.placeholders.task);
       this.sync();
@@ -814,6 +836,19 @@ export class WYSIMEditor {
   /** Reopens the chart/diagram dialog pre-filled with the source of an existing visual. */
   async editVisualNode(visualNode) {
     if (!visualNode || this.options.readOnly) return;
+    if (visualNode.dataset.wysimeKind === "video") {
+      if (!this.options.videos) return;
+      const result = await (this.options.videoDialog || openVideoDialog)(decodeVisualSource(visualNode.dataset.wysimeSource || ""), {
+        locale: this.options.locale,
+        providers: this.options.videoProviders,
+        mode: "edit"
+      });
+      if (!result?.source) return;
+      visualNode.dataset.wysimeSource = encodeVisualSource(result.source);
+      await this.hydrateVisuals();
+      this.sync();
+      return;
+    }
     const kind = visualNode.dataset.wysimeKind === "mermaid" ? "mermaid" : "chart";
     if ((kind === "chart" && !this.options.charts) || (kind === "mermaid" && !this.options.diagrams)) return;
     const source = decodeVisualSource(visualNode.dataset.wysimeSource || "");
@@ -992,7 +1027,9 @@ export class WYSIMEditor {
       sanitizerOptions: this.options.sanitizeOptions,
       equations: this.options.equations,
       charts: this.options.charts,
-      diagrams: this.options.diagrams
+      diagrams: this.options.diagrams,
+      videos: this.options.videos,
+      videoProviders: this.options.videoProviders
     };
   }
 
@@ -1001,6 +1038,8 @@ export class WYSIMEditor {
       equations: this.options.equations,
       charts: this.options.charts,
       diagrams: this.options.diagrams,
+      videos: this.options.videos,
+      videoProviders: this.options.videoProviders,
       visualRuntime: this.options.visualRuntime,
       locale: this.options.locale
     });
@@ -1384,6 +1423,7 @@ export class WYSIMEditor {
     }
     const clone = this.editor.cloneNode(true);
     clone.querySelectorAll("[data-wysime-ui]").forEach((node) => node.remove());
+    resetVideoNodes(clone, { videoProviders: this.options.videoProviders });
     return sanitizeHtml(clone.innerHTML, this.options.sanitizeOptions);
   }
 

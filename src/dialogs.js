@@ -14,6 +14,7 @@ import {
 } from "./sanitize.js";
 import { getMessages } from "./i18n.js";
 import { splitChartSource } from "./visuals.js";
+import { resolveVideoUrl, parseVideoSource, buildVideoSource, VIDEO_PROVIDERS, VIDEO_PROVIDER_LABELS } from "./video.js";
 
 function openNativeDialog(dialog) {
   document.body.appendChild(dialog);
@@ -379,6 +380,63 @@ export async function openImagePropertiesDialog(image, { locale = "fr", sanitize
     href: dialog.querySelector("[data-link]").value.trim(),
     src: newSrc || src
   };
+}
+
+/**
+ * Asks for a video URL (no upload). Resolves to `{ source }`, the content of a ```video block,
+ * where the URL is normalized to the provider's canonical address.
+ */
+export async function openVideoDialog(initialSource = "", { locale = "fr", providers = VIDEO_PROVIDERS, mode = "insert" } = {}) {
+  const messages = getMessages(locale);
+  const m = messages.video;
+  const allowed = (Array.isArray(providers) ? providers : VIDEO_PROVIDERS).filter((provider) => VIDEO_PROVIDERS.includes(provider));
+  const providerList = allowed.map((provider) => (provider === "file" ? m.file : VIDEO_PROVIDER_LABELS[provider])).join(", ");
+  const initial = parseVideoSource(initialSource);
+  const editing = mode === "edit";
+  const describe = (video) => {
+    if (!video) return "";
+    const label = video.provider === "file" ? m.file : VIDEO_PROVIDER_LABELS[video.provider];
+    const detail = [video.provider === "file" ? "" : video.id, video.start ? m.start(video.start) : ""].filter(Boolean).join(" · ");
+    return m.detected(label, detail);
+  };
+
+  const dialog = await openDialog({
+    title: editing ? m.editTitle : m.title,
+    confirmLabel: editing ? messages.common.apply : messages.common.insert,
+    cancelLabel: messages.common.cancel,
+    className: "wysime-video-dialog",
+    locale,
+    body: `
+      <div class="wysime-form-grid">
+        <label class="wysime-field-wide">${escapeHtml(m.url)}
+          <input data-video-url type="url" inputmode="url" maxlength="2048" placeholder="https://www.youtube.com/watch?v=…" value="${escapeAttribute(initial.url)}">
+          <small class="wysime-field-help">${escapeHtml(m.urlHelp)}</small>
+        </label>
+        <p class="wysime-field-wide wysime-video-detected" data-video-detected aria-live="polite"></p>
+        <label class="wysime-field-wide">${escapeHtml(m.titleField)}<input data-video-title type="text" maxlength="200" value="${escapeAttribute(initial.title)}"></label>
+      </div>`,
+    validate(currentDialog) {
+      const url = currentDialog.querySelector("[data-video-url]").value.trim();
+      return resolveVideoUrl(url, { providers: allowed }) ? "" : m.invalid(providerList);
+    },
+    onMount(currentDialog) {
+      const input = currentDialog.querySelector("[data-video-url]");
+      const output = currentDialog.querySelector("[data-video-detected]");
+      const update = () => {
+        const value = input.value.trim();
+        const video = value ? resolveVideoUrl(value, { providers: allowed }) : null;
+        output.textContent = value ? (describe(video) || m.invalid(providerList)) : "";
+        output.classList.toggle("is-valid", Boolean(video));
+      };
+      input.addEventListener("input", update);
+      update();
+      input.focus();
+    }
+  });
+  if (!dialog) return null;
+  const video = resolveVideoUrl(dialog.querySelector("[data-video-url]").value.trim(), { providers: allowed });
+  if (!video) return null;
+  return { source: buildVideoSource({ url: video.watchUrl, title: dialog.querySelector("[data-video-title]").value }) };
 }
 
 export async function openEquationDialog(selection = "", { locale = "fr", visualRuntime = {}, display = true, mode = "insert" } = {}) {
