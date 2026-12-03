@@ -15,7 +15,10 @@ const FR = Object.freeze({
     heading2: "Titre 2",
     heading3: "Titre 3",
     heading4: "Titre 4",
+    heading5: "Titre 5",
+    heading6: "Titre 6",
     quote: "Citation",
+    codeStyle: "Bloc de code",
     bold: "Gras",
     underline: "Souligner",
     italic: "Italique",
@@ -40,9 +43,38 @@ const FR = Object.freeze({
     callout: "Encadré éditorial",
     steps: "Procédure",
     markdownPreview: "Afficher le Markdown généré",
+    textColors: "Couleur du texte et surlignage",
+    video: "Insérer une vidéo",
+    editorMode: "Mode d’édition",
+    modeWysiwyg: "Mode visuel (WYSIWYG)",
+    modeMarkdown: "Mode Markdown",
     equation: "Insérer une équation",
     visual: "Insérer un graphique ou diagramme",
     moreTools: "Afficher plus d’outils"
+  },
+  colors: {
+    text: "Couleur du texte",
+    highlight: "Surlignage",
+    remove: "Aucune",
+    removeText: "Retirer la couleur du texte",
+    removeHighlight: "Retirer le surlignage",
+    custom: "Couleur personnalisée",
+    swatch: (color) => `Couleur ${color}`
+  },
+  video: {
+    title: "Insérer une vidéo",
+    editTitle: "Modifier la vidéo",
+    url: "Adresse de la vidéo",
+    urlHelp: "YouTube, Dailymotion, Vimeo ou fichier vidéo en https (.mp4, .webm, .ogg). Les vidéos ne sont pas envoyées : seul le lien est enregistré.",
+    titleField: "Titre (optionnel)",
+    detected: (provider, detail) => `${provider} reconnu${detail ? ` · ${detail}` : ""}`,
+    start: (seconds) => `début à ${seconds} s`,
+    invalid: (providers) => `Adresse non reconnue. Sources acceptées : ${providers}.`,
+    file: "fichier vidéo"
+  },
+  markdownSource: {
+    aria: "Source Markdown modifiable",
+    placeholder: "Écrivez directement en Markdown…"
   },
   placeholders: {
     text: "texte",
@@ -79,6 +111,13 @@ const FR = Object.freeze({
     edit: "Éditer le tableau",
     deleteTable: "Supprimer le tableau",
     editTitle: "Options du tableau",
+    background: "Couleur de fond",
+    backgroundTitle: "Couleur de fond des cellules",
+    scope: "Appliquer à",
+    scopeCell: "Cellule",
+    scopeRow: "Ligne",
+    scopeColumn: "Colonne",
+    scopeTable: "Tout le tableau",
     column: (index) => `Colonne ${index}`,
     row: (index) => `Ligne ${index}`,
     cell: "À compléter"
@@ -115,7 +154,29 @@ const FR = Object.freeze({
   },
   image: {
     propertiesTitle: "Propriétés de l’image",
+    edit: "Modifier l’image",
+    remove: "Supprimer l’image",
     alt: "Texte alternatif",
+    altHelp: "Décrit l’image pour les lecteurs d’écran et si elle ne se charge pas.",
+    title: "Titre (infobulle)",
+    source: "Adresse de l’image",
+    invalidSource: "Adresse d’image non autorisée.",
+    size: "Taille",
+    sizeOriginal: "Taille d’origine",
+    sizePercent: "Pourcentage (%)",
+    sizePixels: "Pixels (px)",
+    widthValue: "Largeur",
+    invalidWidth: "Largeur invalide : 1 à 100 % ou 1 à 4000 px.",
+    naturalSize: (width, height) => `Taille d’origine : ${width} × ${height} px`,
+    align: "Alignement",
+    alignLeft: "À gauche",
+    alignCenter: "Centrée",
+    alignRight: "À droite",
+    floatLeft: "Habillage à gauche (texte autour)",
+    floatRight: "Habillage à droite (texte autour)",
+    link: "Lien au clic (optionnel)",
+    invalidLink: "Lien non autorisé.",
+    preview: "Aperçu",
     width: "Largeur",
     custom: "Personnalisée",
     customWidth: "Largeur personnalisée",
@@ -143,7 +204,7 @@ const FR = Object.freeze({
     help: "Saisie visuelle avec MathLive quand disponible. Le contenu est enregistré en LaTeX Markdown et rendu avec KaTeX."
   },
   visual: {
-    title: "Insérer un graphique ou diagramme", kind: "Type de visuel", chart: "Graphique de données", diagram: "Diagramme", chartType: "Type de graphique", bar: "Barres", line: "Courbe", area: "Aire", pie: "Secteurs", scatter: "Nuage de points", unit: "Unité", chartTitle: "Titre", chartTitlePlaceholder: "Chiffre d’affaires", data: "Données", diagramType: "Type de diagramme", definition: "Définition Mermaid", help: "Les graphiques sont enregistrés dans un bloc ```chart et les diagrammes dans un bloc ```mermaid."
+    title: "Insérer un graphique ou diagramme", editTitle: "Modifier le graphique ou diagramme", kind: "Type de visuel", chart: "Graphique de données", diagram: "Diagramme", chartType: "Type de graphique", bar: "Barres", line: "Courbe", area: "Aire", pie: "Secteurs", scatter: "Nuage de points", unit: "Unité", chartTitle: "Titre", chartTitlePlaceholder: "Chiffre d’affaires", data: "Données", diagramType: "Type de diagramme", definition: "Définition Mermaid", help: "Les graphiques sont enregistrés dans un bloc ```chart et les diagrammes dans un bloc ```mermaid."
   },
   error: {
     title: "Action impossible"
@@ -161,7 +222,10 @@ const EN = Object.freeze({
     heading2: "Heading 2",
     heading3: "Heading 3",
     heading4: "Heading 4",
+    heading5: "Heading 5",
+    heading6: "Heading 6",
     quote: "Quote",
+    codeStyle: "Code block",
     bold: "Bold",
     underline: "Underline",
     italic: "Italic",
@@ -186,9 +250,38 @@ const EN = Object.freeze({
     callout: "Editorial callout",
     steps: "Procedure",
     markdownPreview: "View generated Markdown",
+    textColors: "Text color and highlight",
+    video: "Insert video",
+    editorMode: "Editing mode",
+    modeWysiwyg: "Visual mode (WYSIWYG)",
+    modeMarkdown: "Markdown mode",
     equation: "Insert equation",
     visual: "Insert chart or diagram",
     moreTools: "Show more tools"
+  },
+  colors: {
+    text: "Text color",
+    highlight: "Highlight",
+    remove: "None",
+    removeText: "Remove text color",
+    removeHighlight: "Remove highlight",
+    custom: "Custom color",
+    swatch: (color) => `Color ${color}`
+  },
+  video: {
+    title: "Insert video",
+    editTitle: "Edit video",
+    url: "Video URL",
+    urlHelp: "YouTube, Dailymotion, Vimeo or an https video file (.mp4, .webm, .ogg). Videos are not uploaded: only the link is stored.",
+    titleField: "Title (optional)",
+    detected: (provider, detail) => `${provider} detected${detail ? ` · ${detail}` : ""}`,
+    start: (seconds) => `starts at ${seconds} s`,
+    invalid: (providers) => `Unrecognized URL. Accepted sources: ${providers}.`,
+    file: "video file"
+  },
+  markdownSource: {
+    aria: "Editable Markdown source",
+    placeholder: "Write Markdown directly…"
   },
   placeholders: {
     text: "text",
@@ -225,6 +318,13 @@ const EN = Object.freeze({
     edit: "Edit table",
     deleteTable: "Delete table",
     editTitle: "Table options",
+    background: "Background color",
+    backgroundTitle: "Cell background color",
+    scope: "Apply to",
+    scopeCell: "Cell",
+    scopeRow: "Row",
+    scopeColumn: "Column",
+    scopeTable: "Whole table",
     column: (index) => `Column ${index}`,
     row: (index) => `Row ${index}`,
     cell: "Complete"
@@ -261,7 +361,29 @@ const EN = Object.freeze({
   },
   image: {
     propertiesTitle: "Image properties",
+    edit: "Edit image",
+    remove: "Delete image",
     alt: "Alternative text",
+    altHelp: "Describes the image for screen readers and when it fails to load.",
+    title: "Title (tooltip)",
+    source: "Image URL",
+    invalidSource: "This image URL is not allowed.",
+    size: "Size",
+    sizeOriginal: "Original size",
+    sizePercent: "Percentage (%)",
+    sizePixels: "Pixels (px)",
+    widthValue: "Width",
+    invalidWidth: "Invalid width: 1 to 100 % or 1 to 4000 px.",
+    naturalSize: (width, height) => `Original size: ${width} × ${height} px`,
+    align: "Alignment",
+    alignLeft: "Left",
+    alignCenter: "Centered",
+    alignRight: "Right",
+    floatLeft: "Wrap left (text around)",
+    floatRight: "Wrap right (text around)",
+    link: "Link on click (optional)",
+    invalidLink: "This link is not allowed.",
+    preview: "Preview",
     width: "Width",
     custom: "Custom",
     customWidth: "Custom width",
@@ -289,7 +411,7 @@ const EN = Object.freeze({
     help: "Visual input uses MathLive when available. Content is stored as LaTeX Markdown and rendered with KaTeX."
   },
   visual: {
-    title: "Insert chart or diagram", kind: "Visual type", chart: "Data chart", diagram: "Diagram", chartType: "Chart type", bar: "Bar", line: "Line", area: "Area", pie: "Pie", scatter: "Scatter", unit: "Unit", chartTitle: "Title", chartTitlePlaceholder: "Revenue", data: "Data", diagramType: "Diagram type", definition: "Mermaid definition", help: "Charts are stored in a ```chart block and diagrams in a ```mermaid block."
+    title: "Insert chart or diagram", editTitle: "Edit chart or diagram", kind: "Visual type", chart: "Data chart", diagram: "Diagram", chartType: "Chart type", bar: "Bar", line: "Line", area: "Area", pie: "Pie", scatter: "Scatter", unit: "Unit", chartTitle: "Title", chartTitlePlaceholder: "Revenue", data: "Data", diagramType: "Diagram type", definition: "Mermaid definition", help: "Charts are stored in a ```chart block and diagrams in a ```mermaid block."
   },
   error: {
     title: "Action unavailable"

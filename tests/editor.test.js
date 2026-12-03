@@ -180,28 +180,49 @@ describe("WYSIMEditor", () => {
   });
 
 
-  it("opens a modal with the generated Markdown from the toolbar", async () => {
+  it("switches between WYSIWYG and an editable Markdown source inside the editing area", () => {
     document.body.innerHTML = '<textarea id="source"># Title\n\n**Bold** and `code`</textarea>';
-    const editor = new WYSIMEditor("#source");
+    const onChange = vi.fn();
+    const editor = new WYSIMEditor("#source", { onChange });
 
-    const button = editor.toolbar.querySelector('[data-action="markdown-preview"]');
-    expect(button).not.toBeNull();
-    expect(button.querySelector("svg")).not.toBeNull();
+    const markdownButton = editor.toolbar.querySelector('[data-mode="markdown"]');
+    const wysiwygButton = editor.toolbar.querySelector('[data-mode="wysiwyg"]');
+    expect(markdownButton.querySelector("svg")).not.toBeNull();
+    expect(wysiwygButton.querySelector("svg")).not.toBeNull();
+    expect(wysiwygButton.getAttribute("aria-pressed")).toBe("true");
 
-    button.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
-    button.click();
-    await nextTick();
+    markdownButton.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    markdownButton.click();
 
-    const dialog = document.querySelector(".wysime-markdown-dialog");
-    expect(dialog).not.toBeNull();
-    expect(dialog.querySelector("[data-markdown-preview]").value).toBe(editor.getMarkdown());
+    expect(document.querySelector(".wysime-dialog")).toBeNull();
+    expect(editor.getMode()).toBe("markdown");
+    const area = editor.host.querySelector("[data-markdown-source]");
+    expect(area.closest(".wysime-content")).not.toBeNull();
+    expect(area.classList.contains("wysime-hidden")).toBe(false);
+    expect(editor.editor.classList.contains("wysime-hidden")).toBe(true);
+    expect(area.value).toBe("# Title\n\n**Bold** and `code`");
+    expect(markdownButton.getAttribute("aria-pressed")).toBe("true");
 
-    dialog.querySelector("[data-confirm]").click();
-    await nextTick();
-    expect(document.querySelector(".wysime-markdown-dialog")).toBeNull();
+    area.value = "## Edited\n\n- item";
+    area.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(editor.getMarkdown()).toBe("## Edited\n\n- item");
+    expect(document.querySelector("#source").value).toBe("## Edited\n\n- item");
+    expect(onChange.mock.calls.at(-1)[0]).toBe("## Edited\n\n- item");
+
+    wysiwygButton.click();
+    expect(editor.getMode()).toBe("wysiwyg");
+    expect(editor.editor.querySelector("h2")?.textContent).toBe("Edited");
+    expect(editor.editor.querySelector("li")?.textContent).toBe("item");
+    expect(area.classList.contains("wysime-hidden")).toBe(true);
     editor.destroy();
   });
 
+  it("can hide the Markdown switch", () => {
+    document.body.innerHTML = '<textarea id="source"></textarea>';
+    const editor = new WYSIMEditor("#source", { markdownMode: false });
+    expect(editor.toolbar.querySelector("[data-mode-switch]")).toBeNull();
+    editor.destroy();
+  });
 
   it("edits an existing block equation from its pencil control without polluting output", async () => {
     document.body.innerHTML = '<textarea id="source">$$\nx^2\n$$</textarea>';
@@ -234,7 +255,8 @@ describe("WYSIMEditor", () => {
     const editor = new WYSIMEditor("#source", { locale: "en" });
     expect(editor.toolbar.getAttribute("aria-label")).toBe("Content formatting");
     expect(editor.toolbar.querySelector('[data-action="table"]').getAttribute("title")).toBe("Insert table");
-    expect(editor.toolbar.querySelector('[data-action="markdown-preview"]').getAttribute("title")).toBe("View generated Markdown");
+    expect(editor.toolbar.querySelector('[data-mode="markdown"]').getAttribute("title")).toBe("Markdown mode");
+    expect(editor.toolbar.querySelector('[data-mode="wysiwyg"]').getAttribute("title")).toBe("Visual mode (WYSIWYG)");
     expect(editor.editor.dataset.placeholder).toBe("Start writing…");
     editor.destroy();
   });

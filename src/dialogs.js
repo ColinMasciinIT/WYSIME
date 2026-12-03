@@ -3,8 +3,18 @@
  * Copyright (c) 2026 Colin Timaxian
  * SPDX-License-Identifier: MIT
  */
-import { escapeHtml, escapeAttribute } from "./sanitize.js";
+import {
+  escapeHtml,
+  escapeAttribute,
+  isAllowedImageUrl,
+  isAllowedLinkUrl,
+  normalizeImageWidth,
+  normalizeImageAlign,
+  readImageLayout
+} from "./sanitize.js";
 import { getMessages } from "./i18n.js";
+import { splitChartSource } from "./visuals.js";
+import { resolveVideoUrl, parseVideoSource, buildVideoSource, VIDEO_PROVIDERS, VIDEO_PROVIDER_LABELS } from "./video.js";
 
 function openNativeDialog(dialog) {
   document.body.appendChild(dialog);
@@ -17,7 +27,7 @@ function closeNativeDialog(dialog) {
   dialog.remove();
 }
 
-export function openDialog({ title, body, confirmLabel = "Insert", cancelLabel = "Cancel", className = "", onMount = null, onClose = null, locale = "fr" }) {
+export function openDialog({ title, body, confirmLabel = "Insert", cancelLabel = "Cancel", className = "", onMount = null, onClose = null, validate = null, locale = "fr" }) {
   const messages = getMessages(locale);
   return new Promise((resolve) => {
     const dialog = document.createElement("dialog");
@@ -29,7 +39,7 @@ export function openDialog({ title, body, confirmLabel = "Insert", cancelLabel =
           <h2 id="${dialog.getAttribute("aria-labelledby")}">${escapeHtml(title)}</h2>
           <button type="button" class="wysime-dialog-close" aria-label="${escapeAttribute(messages.common.close)}">&times;</button>
         </div>
-        <div class="wysime-dialog-body">${body}</div>
+        <div class="wysime-dialog-body">${body}<p class="wysime-dialog-error wysime-hidden" role="alert" data-dialog-error></p></div>
         <div class="wysime-dialog-actions">
           ${cancelLabel ? `<button type="button" class="wysime-button wysime-button-secondary" data-cancel>${escapeHtml(cancelLabel)}</button>` : ""}
           ${confirmLabel ? `<button type="button" class="wysime-button wysime-button-primary" data-confirm>${escapeHtml(confirmLabel)}</button>` : ""}
@@ -47,7 +57,17 @@ export function openDialog({ title, body, confirmLabel = "Insert", cancelLabel =
 
     dialog.querySelector(".wysime-dialog-close").addEventListener("click", () => finish(null));
     dialog.querySelector("[data-cancel]")?.addEventListener("click", () => finish(null));
-    dialog.querySelector("[data-confirm]")?.addEventListener("click", () => finish(dialog));
+    dialog.querySelector("[data-confirm]")?.addEventListener("click", () => {
+      const problem = typeof validate === "function" ? validate(dialog) : "";
+      const errorNode = dialog.querySelector("[data-dialog-error]");
+      if (problem) {
+        errorNode.textContent = problem;
+        errorNode.classList.remove("wysime-hidden");
+        return;
+      }
+      errorNode?.classList.add("wysime-hidden");
+      finish(dialog);
+    });
     dialog.addEventListener("cancel", (event) => {
       event.preventDefault();
       finish(null);
@@ -253,33 +273,170 @@ export async function openStepsDialog(selection = "", { locale = "fr" } = {}) {
   return dialog.querySelector("[data-steps]").value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
 }
 
-export async function openImagePropertiesDialog(image, { locale = "fr" } = {}) {
+export async function openImagePropertiesDialog(image, { locale = "fr", sanitizeOptions = {} } = {}) {
   const messages = getMessages(locale);
-  const currentWidth = String(image.style.width || "60%");
-  const presets = ["25%", "50%", "60%", "75%", "100%"];
+  const m = messages.image;
+  const layout = readImageLayout(image);
+  const currentWidth = layout.width;
+  const sizeMode = currentWidth.endsWith("%") ? "percent" : currentWidth.endsWith("px") ? "pixels" : "original";
+  const widthNumber = currentWidth ? parseInt(currentWidth, 10) : "";
+  const link = image.parentElement?.tagName === "A" ? image.parentElement.getAttribute("href") || "" : "";
+  const src = image.getAttribute("src") || "";
+  const naturalWidth = Number(image.naturalWidth) || 0;
+  const naturalHeight = Number(image.naturalHeight) || 0;
+  const align = layout.align || "left";
+  const alignOptions = [
+    ["left", m.alignLeft],
+    ["center", m.alignCenter],
+    ["right", m.alignRight],
+    ["float-left", m.floatLeft],
+    ["float-right", m.floatRight]
+  ];
+
+  const readWidth = (dialog) => {
+    const mode = dialog.querySelector("[data-size-mode]").value;
+    if (mode === "original") return "";
+    const amount = String(dialog.querySelector("[data-width-value]").value || "").trim();
+    return normalizeImageWidth(`${amount}${mode === "percent" ? "%" : "px"}`) || null;
+  };
+
   const dialog = await openDialog({
-    title: messages.image.propertiesTitle,
+    title: m.propertiesTitle,
     confirmLabel: messages.common.apply,
     cancelLabel: messages.common.cancel,
+    className: "wysime-image-dialog",
+    locale,
+    body: `
+      <div class="wysime-image-dialog-layout">
+        <figure class="wysime-image-dialog-preview">
+          <img data-image-preview src="${escapeAttribute(src)}" alt="">
+          <figcaption data-natural-size>${naturalWidth && naturalHeight ? escapeHtml(m.naturalSize(naturalWidth, naturalHeight)) : ""}</figcaption>
+        </figure>
+        <div class="wysime-form-grid">
+          <label class="wysime-field-wide">${escapeHtml(m.alt)}<input data-alt type="text" maxlength="300" value="${escapeAttribute(image.getAttribute("alt") || m.defaultAlt)}"><small class="wysime-field-help">${escapeHtml(m.altHelp)}</small></label>
+          <label class="wysime-field-wide">${escapeHtml(m.title)}<input data-title type="text" maxlength="300" value="${escapeAttribute(image.getAttribute("title") || "")}"></label>
+          <label>${escapeHtml(m.size)}
+            <select data-size-mode>
+              <option value="original"${sizeMode === "original" ? " selected" : ""}>${escapeHtml(m.sizeOriginal)}</option>
+              <option value="percent"${sizeMode === "percent" ? " selected" : ""}>${escapeHtml(m.sizePercent)}</option>
+              <option value="pixels"${sizeMode === "pixels" ? " selected" : ""}>${escapeHtml(m.sizePixels)}</option>
+            </select>
+          </label>
+          <label data-width-field>${escapeHtml(m.widthValue)}<input data-width-value type="number" min="1" max="4000" step="1" value="${escapeAttribute(widthNumber)}"></label>
+          <div class="wysime-field-wide wysime-image-presets" data-width-presets role="group" aria-label="${escapeAttribute(m.width)}">
+            ${["25", "50", "75", "100"].map((value) => `<button type="button" class="wysime-chip" data-width-preset="${value}">${value} %</button>`).join("")}
+          </div>
+          <label class="wysime-field-wide">${escapeHtml(m.align)}
+            <select data-align>
+              ${alignOptions.map(([value, label]) => `<option value="${value}"${value === align ? " selected" : ""}>${escapeHtml(label)}</option>`).join("")}
+            </select>
+          </label>
+          <label class="wysime-field-wide">${escapeHtml(m.link)}<input data-link type="text" placeholder="https://" value="${escapeAttribute(link)}"></label>
+          <label class="wysime-field-wide">${escapeHtml(m.source)}<input data-src type="text" value="${escapeAttribute(src.startsWith("data:") ? "" : src)}" placeholder="${escapeAttribute(src.startsWith("data:") ? "data:image/…" : "https://")}"></label>
+        </div>
+      </div>`,
+    validate(currentDialog) {
+      if (readWidth(currentDialog) === null) return m.invalidWidth;
+      const href = currentDialog.querySelector("[data-link]").value.trim();
+      if (href && !isAllowedLinkUrl(href, sanitizeOptions)) return m.invalidLink;
+      const newSrc = currentDialog.querySelector("[data-src]").value.trim();
+      if (newSrc && !isAllowedImageUrl(newSrc, sanitizeOptions)) return m.invalidSource;
+      return "";
+    },
+    onMount(currentDialog) {
+      const mode = currentDialog.querySelector("[data-size-mode]");
+      const value = currentDialog.querySelector("[data-width-value]");
+      const preview = currentDialog.querySelector("[data-image-preview]");
+      const naturalSize = currentDialog.querySelector("[data-natural-size]");
+      const update = () => {
+        const original = mode.value === "original";
+        currentDialog.querySelector("[data-width-field]").classList.toggle("wysime-hidden", original);
+        value.max = mode.value === "percent" ? "100" : "4000";
+        if (!original && !value.value) value.value = mode.value === "percent" ? "60" : String(naturalWidth || 640);
+      };
+      mode.addEventListener("change", update);
+      currentDialog.querySelectorAll("[data-width-preset]").forEach((button) => {
+        button.addEventListener("click", () => {
+          mode.value = "percent";
+          value.value = button.dataset.widthPreset;
+          update();
+        });
+      });
+      preview?.addEventListener("load", () => {
+        if (!naturalSize.textContent && preview.naturalWidth) {
+          naturalSize.textContent = m.naturalSize(preview.naturalWidth, preview.naturalHeight);
+        }
+      });
+      update();
+    }
+  });
+  if (!dialog) return null;
+  const newSrc = dialog.querySelector("[data-src]").value.trim();
+  return {
+    alt: dialog.querySelector("[data-alt]").value.trim() || m.defaultAlt,
+    title: dialog.querySelector("[data-title]").value.trim(),
+    width: readWidth(dialog) || "",
+    align: normalizeImageAlign(dialog.querySelector("[data-align]").value) || "left",
+    href: dialog.querySelector("[data-link]").value.trim(),
+    src: newSrc || src
+  };
+}
+
+/**
+ * Asks for a video URL (no upload). Resolves to `{ source }`, the content of a ```video block,
+ * where the URL is normalized to the provider's canonical address.
+ */
+export async function openVideoDialog(initialSource = "", { locale = "fr", providers = VIDEO_PROVIDERS, mode = "insert" } = {}) {
+  const messages = getMessages(locale);
+  const m = messages.video;
+  const allowed = (Array.isArray(providers) ? providers : VIDEO_PROVIDERS).filter((provider) => VIDEO_PROVIDERS.includes(provider));
+  const providerList = allowed.map((provider) => (provider === "file" ? m.file : VIDEO_PROVIDER_LABELS[provider])).join(", ");
+  const initial = parseVideoSource(initialSource);
+  const editing = mode === "edit";
+  const describe = (video) => {
+    if (!video) return "";
+    const label = video.provider === "file" ? m.file : VIDEO_PROVIDER_LABELS[video.provider];
+    const detail = [video.provider === "file" ? "" : video.id, video.start ? m.start(video.start) : ""].filter(Boolean).join(" · ");
+    return m.detected(label, detail);
+  };
+
+  const dialog = await openDialog({
+    title: editing ? m.editTitle : m.title,
+    confirmLabel: editing ? messages.common.apply : messages.common.insert,
+    cancelLabel: messages.common.cancel,
+    className: "wysime-video-dialog",
     locale,
     body: `
       <div class="wysime-form-grid">
-        <label class="wysime-field-wide">${escapeHtml(messages.image.alt)}<input data-alt type="text" value="${escapeAttribute(image.getAttribute("alt") || messages.image.defaultAlt)}"></label>
-        <label>${escapeHtml(messages.image.width)}
-          <select data-width>
-            ${presets.map((width) => `<option value="${width}"${width === currentWidth ? " selected" : ""}>${width}</option>`).join("")}
-            <option value="custom"${!presets.includes(currentWidth) ? " selected" : ""}>${escapeHtml(messages.image.custom)}</option>
-          </select>
+        <label class="wysime-field-wide">${escapeHtml(m.url)}
+          <input data-video-url type="url" inputmode="url" maxlength="2048" placeholder="https://www.youtube.com/watch?v=…" value="${escapeAttribute(initial.url)}">
+          <small class="wysime-field-help">${escapeHtml(m.urlHelp)}</small>
         </label>
-        <label>${escapeHtml(messages.image.customWidth)}<input data-custom-width type="text" placeholder="${escapeAttribute(messages.image.customWidthPlaceholder)}" value="${!presets.includes(currentWidth) ? escapeAttribute(currentWidth) : ""}"></label>
-      </div>`
+        <p class="wysime-field-wide wysime-video-detected" data-video-detected aria-live="polite"></p>
+        <label class="wysime-field-wide">${escapeHtml(m.titleField)}<input data-video-title type="text" maxlength="200" value="${escapeAttribute(initial.title)}"></label>
+      </div>`,
+    validate(currentDialog) {
+      const url = currentDialog.querySelector("[data-video-url]").value.trim();
+      return resolveVideoUrl(url, { providers: allowed }) ? "" : m.invalid(providerList);
+    },
+    onMount(currentDialog) {
+      const input = currentDialog.querySelector("[data-video-url]");
+      const output = currentDialog.querySelector("[data-video-detected]");
+      const update = () => {
+        const value = input.value.trim();
+        const video = value ? resolveVideoUrl(value, { providers: allowed }) : null;
+        output.textContent = value ? (describe(video) || m.invalid(providerList)) : "";
+        output.classList.toggle("is-valid", Boolean(video));
+      };
+      input.addEventListener("input", update);
+      update();
+      input.focus();
+    }
   });
   if (!dialog) return null;
-  const choice = dialog.querySelector("[data-width]").value;
-  return {
-    alt: dialog.querySelector("[data-alt]").value.trim() || messages.image.defaultAlt,
-    width: choice === "custom" ? dialog.querySelector("[data-custom-width]").value.trim() : choice
-  };
+  const video = resolveVideoUrl(dialog.querySelector("[data-video-url]").value.trim(), { providers: allowed });
+  if (!video) return null;
+  return { source: buildVideoSource({ url: video.watchUrl, title: dialog.querySelector("[data-video-title]").value }) };
 }
 
 export async function openEquationDialog(selection = "", { locale = "fr", visualRuntime = {}, display = true, mode = "insert" } = {}) {
@@ -409,11 +566,20 @@ export async function openEquationDialog(selection = "", { locale = "fr", visual
   return { latex, display: dialog.querySelector("[data-display-mode]")?.checked !== false };
 }
 
-export async function openVisualDialog({ locale = "fr", visualRuntime = {} } = {}) {
+const MERMAID_TYPES = ["flowchart", "sequenceDiagram", "classDiagram", "stateDiagram-v2", "erDiagram", "gantt"];
+
+export async function openVisualDialog({ locale = "fr", visualRuntime = {}, initial = null, mode = "insert" } = {}) {
   const messages = getMessages(locale);
+  const editing = mode === "edit" && initial?.source !== undefined;
+  const initialKind = initial?.kind === "mermaid" ? "mermaid" : "chart";
+  const chartInitial = editing && initialKind === "chart" ? splitChartSource(initial.source) : null;
+  const mermaidInitial = editing && initialKind === "mermaid" ? String(initial.source || "") : null;
+  const mermaidType = mermaidInitial
+    ? MERMAID_TYPES.find((type) => mermaidInitial.trim().startsWith(type)) || (/^graph\b/.test(mermaidInitial.trim()) ? "flowchart" : "")
+    : "flowchart";
   const dialog = await openDialog({
-    title: messages.visual.title,
-    confirmLabel: messages.common.insert,
+    title: editing ? messages.visual.editTitle : messages.visual.title,
+    confirmLabel: editing ? messages.common.apply : messages.common.insert,
     cancelLabel: messages.common.cancel,
     className: "wysime-visual-dialog",
     locale,
@@ -421,41 +587,34 @@ export async function openVisualDialog({ locale = "fr", visualRuntime = {} } = {
       <div class="wysime-form-grid">
         <label>${escapeHtml(messages.visual.kind)}
           <select data-visual-kind>
-            <option value="chart">${escapeHtml(messages.visual.chart)}</option>
-            <option value="mermaid">${escapeHtml(messages.visual.diagram)}</option>
+            <option value="chart"${initialKind === "chart" ? " selected" : ""}>${escapeHtml(messages.visual.chart)}</option>
+            <option value="mermaid"${initialKind === "mermaid" ? " selected" : ""}>${escapeHtml(messages.visual.diagram)}</option>
           </select>
         </label>
         <div class="wysime-field-wide" data-chart-fields>
           <div class="wysime-form-grid">
             <label>${escapeHtml(messages.visual.chartType)}
               <select data-chart-type>
-                <option value="bar">${escapeHtml(messages.visual.bar)}</option>
-                <option value="line">${escapeHtml(messages.visual.line)}</option>
-                <option value="area">${escapeHtml(messages.visual.area)}</option>
-                <option value="pie">${escapeHtml(messages.visual.pie)}</option>
-                <option value="scatter">${escapeHtml(messages.visual.scatter)}</option>
+                ${["bar", "line", "area", "pie", "scatter"].map((type) => `<option value="${type}"${chartInitial?.type === type ? " selected" : ""}>${escapeHtml(messages.visual[type])}</option>`).join("")}
               </select>
             </label>
-            <label>${escapeHtml(messages.visual.unit)}<input data-chart-unit type="text" placeholder="€"></label>
-            <label class="wysime-field-wide">${escapeHtml(messages.visual.chartTitle)}<input data-chart-title type="text" placeholder="${escapeAttribute(messages.visual.chartTitlePlaceholder)}"></label>
+            <label>${escapeHtml(messages.visual.unit)}<input data-chart-unit type="text" placeholder="€" value="${escapeAttribute(chartInitial?.unit || "")}"></label>
+            <label class="wysime-field-wide">${escapeHtml(messages.visual.chartTitle)}<input data-chart-title type="text" placeholder="${escapeAttribute(messages.visual.chartTitlePlaceholder)}" value="${escapeAttribute(chartInitial?.title || "")}"></label>
             <label class="wysime-field-wide">${escapeHtml(messages.visual.data)}
-              <textarea data-chart-data rows="7" spellcheck="false" placeholder="Janvier: 12000\nFévrier: 15500\nMars: 18200">Janvier: 12000\nFévrier: 15500\nMars: 18200</textarea>
+              <textarea data-chart-data rows="7" spellcheck="false" placeholder="Janvier: 12000\nFévrier: 15500\nMars: 18200">${chartInitial ? escapeHtml(chartInitial.data) : "Janvier: 12000\nFévrier: 15500\nMars: 18200"}</textarea>
             </label>
           </div>
         </div>
         <div class="wysime-field-wide wysime-hidden" data-mermaid-fields>
           <label>${escapeHtml(messages.visual.diagramType)}
             <select data-diagram-type>
-              <option value="flowchart">Flowchart</option>
-              <option value="sequenceDiagram">Sequence diagram</option>
-              <option value="classDiagram">Class diagram</option>
-              <option value="stateDiagram-v2">State diagram</option>
-              <option value="erDiagram">ER diagram</option>
-              <option value="gantt">Gantt</option>
+              ${mermaidType ? "" : '<option value="" selected>—</option>'}
+              ${[["flowchart", "Flowchart"], ["sequenceDiagram", "Sequence diagram"], ["classDiagram", "Class diagram"], ["stateDiagram-v2", "State diagram"], ["erDiagram", "ER diagram"], ["gantt", "Gantt"]]
+                .map(([value, label]) => `<option value="${value}"${value === mermaidType ? " selected" : ""}>${label}</option>`).join("")}
             </select>
           </label>
           <label>${escapeHtml(messages.visual.definition)}
-            <textarea data-mermaid-source rows="10" spellcheck="false">flowchart LR\n  A[Début] --> B[Étape]\n  B --> C[Fin]</textarea>
+            <textarea data-mermaid-source rows="10" spellcheck="false">${mermaidInitial !== null ? escapeHtml(mermaidInitial) : "flowchart LR\n  A[Début] --> B[Étape]\n  B --> C[Fin]"}</textarea>
           </label>
         </div>
         <div class="wysime-field-wide wysime-visual-dialog-preview" data-visual-preview aria-live="polite"></div>
@@ -485,7 +644,7 @@ export async function openVisualDialog({ locale = "fr", visualRuntime = {} } = {
           const visualKind = kind.value === "chart" ? "chart" : "mermaid";
           const visualSource = visualKind === "chart" ? chartSource() : source.value.trim();
           preview.innerHTML = visualHelpers.createVisualPlaceholder(visualKind, visualSource);
-          await visualHelpers.hydrateVisuals(preview, { charts: true, diagrams: true, equations: false, visualRuntime });
+          await visualHelpers.hydrateVisuals(preview, { charts: true, diagrams: true, equations: false, visualRuntime, editControls: false });
         }, 120);
       };
       const update = () => {
@@ -500,6 +659,7 @@ export async function openVisualDialog({ locale = "fr", visualRuntime = {} } = {
         field.addEventListener("change", renderPreview);
       });
       diagramType.addEventListener("change", () => {
+        if (!diagramType.value) return;
         const templates = {
           flowchart: "flowchart LR\n  A[Début] --> B[Étape]\n  B --> C[Fin]",
           sequenceDiagram: "sequenceDiagram\n  Alice->>Bob: Bonjour\n  Bob-->>Alice: Réponse",
