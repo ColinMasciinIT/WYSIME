@@ -106,7 +106,9 @@ new WYSIMEditor("#description", {
 });
 ```
 
-Equivalent hooks exist for tables, code blocks, callouts and steps.
+Equivalent hooks exist for tables, code blocks, callouts, steps, equations (`equationDialog`), charts/diagrams (`visualDialog`) and images (`imageDialog`).
+
+`visualDialog` receives `{ locale, visualRuntime }` for insertion, plus `{ initial: { kind, source }, mode: "edit" }` when the pencil of an existing chart or diagram is used. `imageDialog(image, { locale, sanitizeOptions })` must resolve to `{ alt, title, width, align, href, src }` or `null`.
 
 Structured actions preserve the editor selection while dialogs are open. This means selected text is passed to link, code, callout and step insertion workflows and the resulting block replaces the selected range rather than being inserted at an unrelated cursor position.
 
@@ -121,7 +123,86 @@ Click a table cell while the editor is editable to open the contextual table too
 - toggle first-row and first-column header modes;
 - delete the whole table.
 
-When first-column headers are enabled, WYSIME preserves the table as controlled HTML because standard Markdown tables do not have a first-column-header concept.
+- colour the background of the active cell, its row, its column or the whole table (palette, custom colour or none) when `tableColors` is enabled.
+
+When first-column headers or cell colours are used, WYSIME preserves the table as controlled HTML because standard Markdown tables cannot express them.
+
+## Editing area height and toolbar
+
+By default the editing area grows with its content and the toolbar sticks to the top of the viewport while the page scrolls, so its buttons stay reachable in long documents.
+
+```javascript
+// Grow with the content (default). Optionally cap it: beyond maxHeight the area scrolls.
+new WYSIMEditor("#a", { heightMode: "grow", maxHeight: "70vh" });
+
+// Fixed height with internal scrolling: the toolbar never leaves the editor.
+new WYSIMEditor("#b", { heightMode: "fixed", height: 480 });
+
+// Same, but the user can drag the bottom edge to resize the area.
+new WYSIMEditor("#c", { heightMode: "resizable", height: "50vh", minHeight: 200 });
+
+// Below a fixed application header of 64px:
+new WYSIMEditor("#d", { stickyOffset: 64 });
+
+// Disable the sticky behaviour entirely:
+new WYSIMEditor("#e", { stickyToolbar: false });
+```
+
+The mode can be changed at runtime with `editor.setHeightMode(mode, { height, minHeight, maxHeight, stickyToolbar, stickyOffset })`.
+
+The sticky toolbar uses `position: sticky`; it only works if no ancestor of the editor sets `overflow: hidden`, `auto` or `scroll`. Replace a decorative `overflow: hidden` by `overflow: clip` (which does not create a scroll container), or use `fixed` / `resizable`.
+
+## Videos
+
+The video button asks for a link; nothing is uploaded. Accepted sources: YouTube (`watch`, `youtu.be`, `shorts`, `embed`, `live`, with `t=`), Dailymotion (`video/…`, `dai.ly`), Vimeo (including unlisted links) and direct `https` video files (`.mp4`, `.webm`, `.ogg`, `.m4v`) or same-site paths. The link is normalized and stored as:
+
+````markdown
+```video
+https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=30s
+title: Optional caption
+```
+````
+
+```javascript
+new WYSIMEditor("#content", { videoProviders: ["youtube", "file"] }); // narrow the sources
+new WYSIMEditor("#content", { videos: false });                       // disable the feature
+```
+
+To display videos outside the editor, render the Markdown then hydrate it:
+
+```javascript
+import { markdownToHtml, hydrateVisuals } from "wysime";
+article.innerHTML = markdownToHtml(markdown);
+await hydrateVisuals(article, { editControls: false });
+```
+
+Add the player hosts to your CSP `frame-src` (see [`SECURITY.md`](../SECURITY.md)).
+
+## WYSIWYG and Markdown modes
+
+The two-icon switch at the end of the toolbar toggles between the visual editor and the raw Markdown source, inside the same editing area. Markdown typed in source mode is emitted through `onChange`, `wysime:change` and the synchronized `<textarea>` as you type. Returning to WYSIWYG re-renders the Markdown.
+
+```javascript
+const editor = new WYSIMEditor("#content", { initialMode: "markdown" });
+editor.setMode("wysiwyg");
+editor.host.addEventListener("wysime:modechange", (event) => console.log(event.detail.mode));
+```
+
+Hide the switch with `markdownMode: false`. Formatting buttons are disabled in source mode; `insertMarkdown()` inserts at the source caret.
+
+## Text colour and highlighting
+
+The colour menu (toolbar icon "A") applies a text colour or a highlight to the selection, from a palette or a custom colour. Customize the swatches:
+
+```javascript
+new WYSIMEditor("#content", {
+  colorPalette: ["#111827", "#b91c1c", "#1d4ed8"],
+  highlightPalette: ["#fef08a", "#bbf7d0"],
+  tablePalette: ["#f3f4f6", "#e0f2fe"]
+});
+```
+
+`textColors: false` and `tableColors: false` hide the related controls and strip colours from **pasted or dropped** HTML. Colours already present in the Markdown are preserved so that disabling the tools never destroys content.
 
 ## Rendering without an editor
 
