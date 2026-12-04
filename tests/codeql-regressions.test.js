@@ -66,6 +66,23 @@ describe("CodeQL security regressions", () => {
     expect(resolveVideoUrl("/videos/demo.mp4")?.provider).toBe("file");
   });
 
+  it.each([
+    ["/videos/demo.mp4?token=a%2Fb&quality=hd", "/videos/demo.mp4?token=a%2Fb&quality=hd"],
+    ["https://cdn.example.com/demo.mp4?token=a%252Fb&x=1", "https://cdn.example.com/demo.mp4?token=a%252Fb&x=1"],
+    ["/videos/demo.mp4?label=<tag>", "/videos/demo.mp4?label=%3Ctag%3E"]
+  ])("preserves safe video URLs at both DOM boundaries: %s", (url, expected) => {
+    const root = document.createElement("div");
+    const node = document.createElement("div");
+    node.setAttribute("data-wysime-kind", "video");
+    node.setAttribute("data-wysime-source", encodeURIComponent(url));
+    root.appendChild(node);
+    hydrateVideos(root);
+    expect(root.querySelector("video").getAttribute("src")).toBe(expected);
+    resetVideoNodes(root);
+    expect(root.querySelector("a").getAttribute("href")).toBe(expected);
+    expect(root.querySelector("tag")).toBeNull();
+  });
+
   it("treats a caller-supplied placeholder as data and retains toolbar controls", () => {
     const mount = document.createElement("div");
     document.body.appendChild(mount);
