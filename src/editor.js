@@ -6,7 +6,16 @@
 import { icons } from "./icons.js";
 import { markdownToHtml } from "./markdown.js";
 import { htmlToMarkdown } from "./html-to-markdown.js";
-import { sanitizeHtml, escapeHtml, escapeAttribute, isAllowedImageUrl, isAllowedLinkUrl } from "./sanitize.js";
+import {
+  sanitizeHtml,
+  escapeHtml,
+  escapeAttribute,
+  isAllowedImageUrl,
+  isAllowedLinkUrl,
+  normalizeColor,
+  normalizeImageWidth,
+  imageLayoutStyle
+} from "./sanitize.js";
 import {
   captureRange,
   restoreRange,
@@ -17,8 +26,12 @@ import {
   applyAlignment,
   insertList,
   insertTask,
-  rangeInside
+  rangeInside,
+  applyInlineColor,
+  currentBlockType,
+  isInlineActive
 } from "./dom.js";
+import { createVideoPlaceholder, resetVideoNodes, VIDEO_PROVIDERS } from "./video.js";
 import {
   openCodeDialog,
   openTableDialog,
@@ -26,19 +39,50 @@ import {
   openCalloutDialog,
   openStepsDialog,
   openImagePropertiesDialog,
-  openMarkdownPreviewDialog,
   openEquationDialog,
+  openVideoDialog,
   openVisualDialog,
   showErrorDialog
 } from "./dialogs.js";
 import { getMessages } from "./i18n.js";
 import { createMathPlaceholder, createVisualPlaceholder, decodeVisualSource, encodeVisualSource, hydrateVisuals } from "./visuals.js";
 
+export const DEFAULT_COLOR_PALETTE = Object.freeze([
+  "#1c2430", "#667085", "#d92d20", "#dc6803", "#ca8a04", "#16a34a",
+  "#0e9384", "#315efb", "#7a5af8", "#c11574", "#ffffff", "#000000"
+]);
+
+export const DEFAULT_HIGHLIGHT_PALETTE = Object.freeze([
+  "#fef08a", "#fed7aa", "#fecaca", "#bbf7d0", "#a5f3fc", "#bfdbfe", "#ddd6fe", "#fbcfe8"
+]);
+
+export const DEFAULT_TABLE_PALETTE = Object.freeze([
+  "#f2f4f7", "#e0f2fe", "#dbeafe", "#dcfce7", "#fef9c3", "#ffedd5", "#fee2e2", "#f3e8ff"
+]);
+
+const HEIGHT_MODES = new Set(["grow", "fixed", "resizable"]);
+const CALLOUT_TYPES = new Set(["info", "attention", "succes", "critique", "danger"]);
+
 const DEFAULT_OPTIONS = Object.freeze({
   images: true,
   equations: true,
   charts: true,
   diagrams: true,
+  textColors: true,
+  tableColors: true,
+  videos: true,
+  videoProviders: VIDEO_PROVIDERS,
+  markdownMode: true,
+  initialMode: "wysiwyg",
+  heightMode: "grow",
+  height: "420px",
+  minHeight: "280px",
+  maxHeight: null,
+  stickyToolbar: true,
+  stickyOffset: 0,
+  colorPalette: DEFAULT_COLOR_PALETTE,
+  highlightPalette: DEFAULT_HIGHLIGHT_PALETTE,
+  tablePalette: DEFAULT_TABLE_PALETTE,
   visualRuntime: {},
   uploadImage: null,
   maxImageBytes: 8 * 1024 * 1024,
@@ -58,60 +102,102 @@ function resolveElement(target) {
   return target instanceof Element ? target : null;
 }
 
-function toolbarHtml({ images = true, equations = true, charts = true, diagrams = true, messages = getMessages("fr") } = {}) {
+function cssLength(value, fallback = "") {
+  if (value === null || value === undefined || value === "") return fallback;
+  if (typeof value === "number" && Number.isFinite(value) && value >= 0) return `${Math.round(value)}px`;
+  const text = String(value).trim().toLowerCase();
+  return /^\d{1,5}(?:\.\d{1,3})?(?:px|rem|em|vh|dvh|svh|lvh|%)$/.test(text) ? text : fallback;
+}
+
+function paletteColors(values, fallback) {
+  const colors = (Array.isArray(values) ? values : fallback).map(normalizeColor).filter(Boolean);
+  return Array.from(new Set(colors.length ? colors : fallback)).slice(0, 32);
+}
+
+// Build the editor UI with DOM methods. Only bundled, static SVG icon markup is parsed.
+function uiElement(tag, attributes = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, String(value));
+  node.append(...children);
+  return node;
+}
+
+function uiIcon(name) {
+  const template = document.createElement("template");
+  template.innerHTML = icons[name];
+  return template.content;
+}
+
+function uiLabel(label) {
+  return { title: label, "aria-label": label };
+}
+
+function uiButton(attributes, ...children) {
+  return uiElement("button", { type: "button", ...attributes }, ...children);
+}
+
+function colorMenuNode(options, messages) {
+  const c = messages.colors;
+  const section = (kind, title, colors, icon, removeLabel) => {
+    const swatches = uiElement("div", { class: "wysime-swatches" });
+    for (const color of colors) {
+      const swatch = uiButton({ class: "wysime-swatch", "data-color-kind": kind,
+        "data-color": color, ...uiLabel(c.swatch(color)) });
+      swatch.style.setProperty("--wysime-swatch", color);
+      swatches.append(swatch);
+    }
+    return uiElement("div", { class: "wysime-color-section", role: "group", "aria-label": title },
+      uiElement("div", { class: "wysime-color-section-title" }, uiIcon(icon), uiElement("span", {}, title)),
+      swatches,
+      uiElement("div", { class: "wysime-color-actions" },
+        uiButton({ class: "wysime-color-none", "data-color-kind": kind, "data-color": "", title: removeLabel }, c.remove),
+        uiElement("label", { class: "wysime-color-custom", title: c.custom }, c.custom,
+          uiElement("input", { type: "color", "data-color-custom": kind, value: colors[0], "aria-label": `${title} – ${c.custom}` }))));
+  };
+  return uiElement("details", { class: "wysime-toolbar-menu wysime-color-menu", "data-color-menu": "" },
+    uiElement("summary", uiLabel(messages.toolbar.textColors), uiIcon("textColor")),
+    uiElement("div", { class: "wysime-toolbar-menu-content wysime-color-menu-content" },
+      section("color", c.text, options.colorPalette, "textColor", c.removeText),
+      section("highlight", c.highlight, options.highlightPalette, "highlight", c.removeHighlight)));
+}
+
+function toolbarNode(options, messages) {
   const t = messages.toolbar;
-  return `
-    <div class="wysime-toolbar" role="toolbar" aria-label="${escapeAttribute(t.aria)}">
-      <select class="wysime-toolbar-select" data-block-style title="${escapeAttribute(t.textStyle)}" aria-label="${escapeAttribute(t.textStyle)}">
-        <option value="P">${escapeHtml(t.normal)}</option>
-        <option value="H1">${escapeHtml(t.heading1)}</option>
-        <option value="H2">${escapeHtml(t.heading2)}</option>
-        <option value="H3">${escapeHtml(t.heading3)}</option>
-        <option value="H4">${escapeHtml(t.heading4)}</option>
-        <option value="BLOCKQUOTE">${escapeHtml(t.quote)}</option>
-      </select>
-
-      <button type="button" data-inline="strong" title="${escapeAttribute(t.bold)}" aria-label="${escapeAttribute(t.bold)}"><strong>B</strong></button>
-      <button type="button" data-inline="u" title="${escapeAttribute(t.underline)}" aria-label="${escapeAttribute(t.underline)}"><u>U</u></button>
-      <button type="button" data-inline="em" title="${escapeAttribute(t.italic)}" aria-label="${escapeAttribute(t.italic)}"><em>I</em></button>
-
-      <details class="wysime-toolbar-menu">
-        <summary title="${escapeAttribute(t.moreFormatting)}" aria-label="${escapeAttribute(t.moreFormatting)}">${icons.chevron}</summary>
-        <div class="wysime-toolbar-menu-content">
-          <button type="button" data-inline="del">${escapeHtml(t.strike)}</button>
-          <button type="button" data-inline="sub">${escapeHtml(t.subscript)}</button>
-          <button type="button" data-inline="sup">${escapeHtml(t.superscript)}</button>
-          <button type="button" data-inline="code">${escapeHtml(t.inlineCode)}</button>
-          <button type="button" data-remove-format>${escapeHtml(t.clearFormatting)}</button>
-        </div>
-      </details>
-
-      <button type="button" data-list="ul" title="${escapeAttribute(t.bulletList)}" aria-label="${escapeAttribute(t.bulletList)}">•</button>
-      <button type="button" data-list="ol" title="${escapeAttribute(t.orderedList)}" aria-label="${escapeAttribute(t.orderedList)}">1.</button>
-      <button type="button" data-action="task" title="${escapeAttribute(t.task)}" aria-label="${escapeAttribute(t.task)}">□</button>
-
-      <details class="wysime-toolbar-menu">
-        <summary title="${escapeAttribute(t.alignment)}" aria-label="${escapeAttribute(t.alignment)}">${icons.align}</summary>
-        <div class="wysime-toolbar-menu-content">
-          <button type="button" data-align="left">${escapeHtml(t.alignLeft)}</button>
-          <button type="button" data-align="center">${escapeHtml(t.alignCenter)}</button>
-          <button type="button" data-align="right">${escapeHtml(t.alignRight)}</button>
-          <button type="button" data-align="justify">${escapeHtml(t.alignJustify)}</button>
-        </div>
-      </details>
-
-      <button type="button" data-action="code-block" title="${escapeAttribute(t.codeBlock)}" aria-label="${escapeAttribute(t.codeBlock)}">${icons.code}</button>
-      ${equations ? `<button type="button" data-action="equation" title="${escapeAttribute(t.equation)}" aria-label="${escapeAttribute(t.equation)}">${icons.equation}</button>` : ""}
-      ${(charts || diagrams) ? `<button type="button" data-action="visual" title="${escapeAttribute(t.visual)}" aria-label="${escapeAttribute(t.visual)}">${icons.visual}</button>` : ""}
-      ${images ? `<label class="wysime-upload-button" title="${escapeAttribute(t.image)}" aria-label="${escapeAttribute(t.image)}">${icons.image}<input data-image-input type="file" accept="image/png,image/jpeg,image/gif,image/webp"></label>` : ""}
-      <button type="button" data-action="table" title="${escapeAttribute(t.table)}" aria-label="${escapeAttribute(t.table)}">${icons.table}</button>
-      <button type="button" data-action="link" title="${escapeAttribute(t.link)}" aria-label="${escapeAttribute(t.link)}">${icons.link}</button>
-      <button type="button" data-action="callout" title="${escapeAttribute(t.callout)}" aria-label="${escapeAttribute(t.callout)}">${icons.callout}</button>
-      <button type="button" data-action="steps" title="${escapeAttribute(t.steps)}" aria-label="${escapeAttribute(t.steps)}">${icons.steps}</button>
-      <button type="button" data-action="markdown-preview" title="${escapeAttribute(t.markdownPreview)}" aria-label="${escapeAttribute(t.markdownPreview)}">${icons.markdown}</button>
-
-      <button type="button" class="wysime-toolbar-mobile-toggle" data-mobile-toggle title="${escapeAttribute(t.moreTools)}" aria-label="${escapeAttribute(t.moreTools)}" aria-expanded="false">${icons.chevron}</button>
-    </div>`;
+  const toolbar = uiElement("div", { class: "wysime-toolbar", role: "toolbar", "aria-label": t.aria });
+  const styles = uiElement("select", { class: "wysime-toolbar-select", "data-block-style": "", ...uiLabel(t.textStyle) });
+  for (const [value, label] of [["P", t.normal], ["H1", t.heading1], ["H2", t.heading2], ["H3", t.heading3],
+    ["H4", t.heading4], ["H5", t.heading5], ["H6", t.heading6], ["BLOCKQUOTE", t.quote], ["PRE", t.codeStyle]]) {
+    styles.append(uiElement("option", { value }, label));
+  }
+  toolbar.append(styles,
+    uiButton({ "data-inline": "strong", ...uiLabel(t.bold), "aria-pressed": "false" }, uiElement("strong", {}, "B")),
+    uiButton({ "data-inline": "u", ...uiLabel(t.underline), "aria-pressed": "false" }, uiElement("u", {}, "U")),
+    uiButton({ "data-inline": "em", ...uiLabel(t.italic), "aria-pressed": "false" }, uiElement("em", {}, "I")));
+  if (options.textColors) toolbar.append(colorMenuNode(options, messages));
+  const menu = (label, icon, ...buttons) => uiElement("details", { class: "wysime-toolbar-menu" },
+    uiElement("summary", uiLabel(label), uiIcon(icon)), uiElement("div", { class: "wysime-toolbar-menu-content" }, ...buttons));
+  toolbar.append(menu(t.moreFormatting, "chevron",
+    uiButton({ "data-inline": "del" }, t.strike), uiButton({ "data-inline": "sub" }, t.subscript),
+    uiButton({ "data-inline": "sup" }, t.superscript), uiButton({ "data-inline": "code" }, t.inlineCode),
+    uiButton({ "data-remove-format": "" }, t.clearFormatting)),
+    uiButton({ "data-list": "ul", ...uiLabel(t.bulletList) }, "•"),
+    uiButton({ "data-list": "ol", ...uiLabel(t.orderedList) }, "1."),
+    uiButton({ "data-action": "task", ...uiLabel(t.task) }, "□"),
+    menu(t.alignment, "align", ...[["left", t.alignLeft], ["center", t.alignCenter], ["right", t.alignRight], ["justify", t.alignJustify]]
+      .map(([value, label]) => uiButton({ "data-align": value }, label))));
+  const action = (name, label, icon) => uiButton({ "data-action": name, ...uiLabel(label) }, uiIcon(icon));
+  toolbar.append(action("code-block", t.codeBlock, "code"));
+  if (options.equations) toolbar.append(action("equation", t.equation, "equation"));
+  if (options.charts || options.diagrams) toolbar.append(action("visual", t.visual, "visual"));
+  if (options.videos) toolbar.append(action("video", t.video, "video"));
+  if (options.images) toolbar.append(uiElement("label", { class: "wysime-upload-button", ...uiLabel(t.image) }, uiIcon("image"),
+    uiElement("input", { "data-image-input": "", type: "file", accept: "image/png,image/jpeg,image/gif,image/webp" })));
+  toolbar.append(action("table", t.table, "table"), action("link", t.link, "link"), action("callout", t.callout, "callout"), action("steps", t.steps, "steps"));
+  if (options.markdownMode) toolbar.append(uiElement("div", { class: "wysime-mode-switch", role: "group", "aria-label": t.editorMode, "data-mode-switch": "" },
+    uiButton({ "data-mode": "wysiwyg", ...uiLabel(t.modeWysiwyg), "aria-pressed": "true" }, uiIcon("wysiwyg")),
+    uiButton({ "data-mode": "markdown", ...uiLabel(t.modeMarkdown), "aria-pressed": "false" }, uiIcon("markdown"))));
+  toolbar.append(uiButton({ class: "wysime-toolbar-mobile-toggle", "data-mobile-toggle": "", ...uiLabel(t.moreTools), "aria-expanded": "false" }, uiIcon("chevron")));
+  return toolbar;
 }
 
 function tableHtml(config, messages = getMessages("fr")) {
@@ -140,7 +226,7 @@ function calloutHtml({ type, title, content }, messages = getMessages("fr")) {
     critique: messages.callout.critical,
     danger: messages.callout.danger
   };
-  const normalized = type || "info";
+  const normalized = CALLOUT_TYPES.has(type) ? type : "info";
   const renderedTitle = title || labels[normalized] || labels.info;
   const body = markdownToHtml(content || messages.callout.defaultContent, { sanitize: true });
   const cssType = normalized === "succes" ? "success" : normalized === "critique" ? "critical" : normalized;
@@ -162,6 +248,9 @@ export class WYSIMEditor {
       acceptedImageTypes: options.acceptedImageTypes || DEFAULT_OPTIONS.acceptedImageTypes,
       sanitizeOptions: { ...DEFAULT_OPTIONS.sanitizeOptions, ...(options.sanitizeOptions || {}) }
     };
+    this.options.colorPalette = paletteColors(this.options.colorPalette, DEFAULT_COLOR_PALETTE);
+    this.options.highlightPalette = paletteColors(this.options.highlightPalette, DEFAULT_HIGHLIGHT_PALETTE);
+    this.options.tablePalette = paletteColors(this.options.tablePalette, DEFAULT_TABLE_PALETTE);
     this.messages = getMessages(this.options.locale);
     if (!Object.prototype.hasOwnProperty.call(options, "placeholder")) {
       this.options.placeholder = this.messages.placeholder;
@@ -170,8 +259,12 @@ export class WYSIMEditor {
     this.tablePopover = null;
     this.activeTable = null;
     this.activeTableCell = null;
+    this.imagePopover = null;
+    this.activeImage = null;
     this.syncing = false;
     this.destroyed = false;
+    this.mode = "wysiwyg";
+    this.internalDrag = false;
     this.abortController = new AbortController();
 
     this.source = this.target.tagName === "TEXTAREA" ? this.target : null;
@@ -184,17 +277,81 @@ export class WYSIMEditor {
 
     this.host = document.createElement("div");
     this.host.className = "wysime-shell";
-    this.host.innerHTML = `${toolbarHtml({ images: this.options.images, equations: this.options.equations, charts: this.options.charts, diagrams: this.options.diagrams, messages: this.messages })}<div class="wysime-editor" contenteditable="${this.options.readOnly ? "false" : "true"}" role="textbox" aria-multiline="true" data-placeholder="${escapeAttribute(this.options.placeholder)}"></div>`;
+    const toolbar = toolbarNode(this.options, this.messages);
+    const content = document.createElement("div");
+    content.className = "wysime-content";
+    content.setAttribute("data-wysime-content", "");
+    const editable = document.createElement("div");
+    editable.className = "wysime-editor";
+    editable.setAttribute("contenteditable", this.options.readOnly ? "false" : "true");
+    editable.setAttribute("role", "textbox");
+    editable.setAttribute("aria-multiline", "true");
+    editable.setAttribute("data-placeholder", String(this.options.placeholder ?? ""));
+    const markdown = document.createElement("textarea");
+    markdown.className = "wysime-markdown-source wysime-hidden";
+    markdown.setAttribute("data-markdown-source", "");
+    markdown.setAttribute("spellcheck", "false");
+    markdown.setAttribute("aria-label", this.messages.markdownSource.aria);
+    markdown.placeholder = this.messages.markdownSource.placeholder;
+    content.append(editable, markdown);
+    this.host.append(toolbar, content);
     this.mount.appendChild(this.host);
     this.toolbar = this.host.querySelector(".wysime-toolbar");
+    this.content = this.host.querySelector(".wysime-content");
     this.editor = this.host.querySelector(".wysime-editor");
+    this.markdownSource = this.host.querySelector("[data-markdown-source]");
 
     if (this.options.readOnly) this.host.classList.add("wysime-readonly");
+    this.applyLayout();
 
     this.bindEvents();
     const initial = this.source ? this.source.value : this.options.initialValue;
     this.setMarkdown(initial || "", { emit: false });
+    if (this.options.initialMode === "markdown" && !this.options.readOnly) this.setMode("markdown", { focus: false });
     if (this.options.autofocus && !this.options.readOnly) this.focus();
+  }
+
+  /** Effective sanitizer policy for content entering the editor from outside (paste, drop). */
+  get incomingSanitizeOptions() {
+    const base = this.options.sanitizeOptions;
+    return {
+      ...base,
+      allowTextColors: this.options.textColors !== false && base.allowTextColors !== false,
+      allowTableColors: this.options.tableColors !== false && base.allowTableColors !== false
+    };
+  }
+
+  applyLayout() {
+    const mode = HEIGHT_MODES.has(this.options.heightMode) ? this.options.heightMode : "grow";
+    this.options.heightMode = mode;
+    HEIGHT_MODES.forEach((item) => this.host.classList.toggle(`wysime-height-${item}`, item === mode));
+    const maxHeight = cssLength(this.options.maxHeight, "");
+    this.host.classList.toggle("wysime-has-max-height", mode === "grow" && Boolean(maxHeight));
+    this.host.classList.toggle("wysime-sticky-toolbar", this.options.stickyToolbar !== false);
+    this.host.style.setProperty("--wysime-height", cssLength(this.options.height, "420px"));
+    this.host.style.setProperty("--wysime-min-height", cssLength(this.options.minHeight, "280px"));
+    if (maxHeight) this.host.style.setProperty("--wysime-max-height", maxHeight);
+    else this.host.style.removeProperty("--wysime-max-height");
+    this.host.style.setProperty("--wysime-sticky-offset", cssLength(this.options.stickyOffset, "0px"));
+    this.autoSizeMarkdownSource();
+    return this;
+  }
+
+  /**
+   * Changes how the editing area behaves vertically.
+   * - "grow": the area grows with its content (optionally up to `maxHeight`, then scrolls).
+   * - "fixed": the area keeps `height` and scrolls internally.
+   * - "resizable": like "fixed", but the user can drag the bottom edge.
+   */
+  setHeightMode(heightMode, { height, minHeight, maxHeight, stickyToolbar, stickyOffset } = {}) {
+    this.options.heightMode = heightMode;
+    if (height !== undefined) this.options.height = height;
+    if (minHeight !== undefined) this.options.minHeight = minHeight;
+    if (maxHeight !== undefined) this.options.maxHeight = maxHeight;
+    if (stickyToolbar !== undefined) this.options.stickyToolbar = stickyToolbar;
+    if (stickyOffset !== undefined) this.options.stickyOffset = stickyOffset;
+    if (heightMode !== "resizable") this.content.style.removeProperty("height");
+    return this.applyLayout();
   }
 
   bindEvents() {
@@ -206,7 +363,10 @@ export class WYSIMEditor {
 
     document.addEventListener("selectionchange", () => {
       const range = captureRange(this.editor);
-      if (range) this.savedRange = range;
+      if (range) {
+        this.savedRange = range;
+        this.updateToolbarState(range);
+      }
     }, { signal });
 
     this.editor.addEventListener("input", () => this.sync(), { signal });
@@ -215,6 +375,8 @@ export class WYSIMEditor {
     this.editor.addEventListener("keydown", (event) => this.handleKeydown(event), { signal });
     this.editor.addEventListener("paste", (event) => this.handlePaste(event), { signal });
     this.editor.addEventListener("drop", (event) => this.handleDrop(event), { signal });
+    this.editor.addEventListener("dragstart", () => { this.internalDrag = true; }, { signal });
+    this.editor.addEventListener("dragend", () => { this.internalDrag = false; }, { signal });
     this.editor.addEventListener("dragover", (event) => {
       if (Array.from(event.dataTransfer?.items || []).some((item) => item.kind === "file")) event.preventDefault();
     }, { signal });
@@ -222,11 +384,8 @@ export class WYSIMEditor {
     this.editor.addEventListener("dblclick", async (event) => {
       const image = event.target.closest("img");
       if (!image || !this.editor.contains(image) || this.options.readOnly) return;
-      const result = await openImagePropertiesDialog(image, { locale: this.options.locale });
-      if (!result) return;
-      if (/^\d{1,4}(?:%|px)$/.test(result.width)) image.style.cssText = `width:${result.width};height:auto`;
-      image.alt = result.alt;
-      this.sync();
+      event.preventDefault();
+      await this.editImage(image);
     }, { signal });
 
     this.editor.addEventListener("click", async (event) => {
@@ -239,6 +398,22 @@ export class WYSIMEditor {
         if (mathNode && this.editor.contains(mathNode)) await this.editMathNode(mathNode);
         return;
       }
+      const visualEdit = event.target.closest("[data-wysime-edit-visual]");
+      if (visualEdit) {
+        event.preventDefault();
+        event.stopPropagation();
+        const visualNode = visualEdit.closest('[data-wysime-kind="chart"],[data-wysime-kind="mermaid"],[data-wysime-kind="video"]');
+        if (visualNode && this.editor.contains(visualNode)) await this.editVisualNode(visualNode);
+        return;
+      }
+      const image = event.target.closest("img");
+      if (image && this.editor.contains(image)) {
+        event.preventDefault();
+        this.closeTableControls();
+        this.openImageControls(image);
+        return;
+      }
+      this.closeImageControls();
       const table = event.target.closest("table");
       if (table && this.editor.contains(table)) {
         const cell = event.target.closest("th,td");
@@ -255,13 +430,21 @@ export class WYSIMEditor {
     }, { signal });
 
     document.addEventListener("mousedown", (event) => {
-      if (!this.tablePopover || !this.activeTable) return;
-      if (this.tablePopover.contains(event.target) || this.activeTable.contains(event.target)) return;
-      this.closeTableControls();
+      if (this.tablePopover && this.activeTable
+        && !this.tablePopover.contains(event.target) && !this.activeTable.contains(event.target)) {
+        this.closeTableControls();
+      }
+      if (this.imagePopover && this.activeImage
+        && !this.imagePopover.contains(event.target) && event.target !== this.activeImage) {
+        this.closeImageControls();
+      }
+      this.toolbar?.querySelectorAll("details[open]").forEach((menu) => {
+        if (!menu.contains(event.target)) menu.removeAttribute("open");
+      });
     }, { signal });
 
-    window.addEventListener("resize", () => this.positionTableControls(), { signal });
-    window.addEventListener("scroll", () => this.positionTableControls(), { signal, capture: true });
+    window.addEventListener("resize", () => this.positionPopovers(), { signal });
+    window.addEventListener("scroll", () => this.positionPopovers(), { signal, capture: true });
 
     this.toolbar?.addEventListener("click", (event) => this.handleToolbarClick(event), { signal });
     this.toolbar?.querySelector("[data-block-style]")?.addEventListener("change", (event) => {
@@ -271,6 +454,22 @@ export class WYSIMEditor {
       this.sync();
     }, { signal });
 
+    this.toolbar?.querySelectorAll("[data-color-custom]").forEach((input) => {
+      input.addEventListener("change", (event) => {
+        this.applyColor(event.target.dataset.colorCustom, event.target.value);
+        event.target.closest("details")?.removeAttribute("open");
+      }, { signal });
+    });
+
+    this.toolbar?.querySelectorAll("details").forEach((menu) => {
+      menu.addEventListener("toggle", () => {
+        if (!menu.open) return;
+        this.toolbar.querySelectorAll("details[open]").forEach((other) => {
+          if (other !== menu) other.removeAttribute("open");
+        });
+      }, { signal });
+    });
+
     this.toolbar?.querySelector("[data-image-input]")?.addEventListener("change", async (event) => {
       const file = event.target.files?.[0];
       if (!file) return;
@@ -279,6 +478,12 @@ export class WYSIMEditor {
       } finally {
         event.target.value = "";
       }
+    }, { signal });
+
+    this.markdownSource.addEventListener("input", () => {
+      if (this.mode !== "markdown") return;
+      this.autoSizeMarkdownSource();
+      this.emitChange(this.markdownSource.value);
     }, { signal });
 
     if (this.source) {
@@ -327,19 +532,36 @@ export class WYSIMEditor {
     const html = event.clipboardData?.getData("text/html");
     const text = event.clipboardData?.getData("text/plain") || "";
     const content = html
-      ? sanitizeHtml(html, this.options.sanitizeOptions)
+      ? sanitizeHtml(html, this.incomingSanitizeOptions)
       : escapeHtml(text).replace(/\r?\n/g, "<br>");
     this.insertHtml(content);
   }
 
   async handleDrop(event) {
-    if (this.options.readOnly || !this.options.images) return;
+    if (this.options.readOnly) {
+      event.preventDefault();
+      return;
+    }
     const file = Array.from(event.dataTransfer?.files || []).find((item) => item.type.startsWith("image/"));
-    if (!file) return;
+    if (file) {
+      event.preventDefault();
+      if (!this.options.images) return;
+      const range = document.caretRangeFromPoint?.(event.clientX, event.clientY);
+      if (range && this.editor.contains(range.commonAncestorContainer)) this.savedRange = range.cloneRange();
+      await this.uploadAndInsertImage(file);
+      return;
+    }
+    // Moving content inside the editor keeps the native behaviour; it is re-sanitized on sync.
+    if (this.internalDrag) return;
+    // External HTML is never inserted by the browser: it is sanitized like a paste.
     event.preventDefault();
+    if ((event.dataTransfer?.files || []).length) return;
+    const html = event.dataTransfer?.getData("text/html");
+    const text = event.dataTransfer?.getData("text/plain") || "";
+    if (!html && !text) return;
     const range = document.caretRangeFromPoint?.(event.clientX, event.clientY);
     if (range && this.editor.contains(range.commonAncestorContainer)) this.savedRange = range.cloneRange();
-    await this.uploadAndInsertImage(file);
+    this.insertHtml(html ? sanitizeHtml(html, this.incomingSanitizeOptions) : escapeHtml(text).replace(/\r?\n/g, "<br>"));
   }
 
   async handleToolbarClick(event) {
@@ -352,15 +574,32 @@ export class WYSIMEditor {
       return;
     }
 
+    const modeButton = event.target.closest("[data-mode]");
+    if (modeButton) {
+      this.setMode(modeButton.dataset.mode);
+      return;
+    }
+
+    if (this.mode === "markdown") return;
+
+    const swatch = event.target.closest("[data-color-kind]");
+    if (swatch) {
+      this.applyColor(swatch.dataset.colorKind, swatch.dataset.color || null, actionRange);
+      swatch.closest("details")?.removeAttribute("open");
+      return;
+    }
+
     const inline = event.target.closest("[data-inline]");
     if (inline) {
       this.applyInline(inline.dataset.inline, actionRange);
+      inline.closest("details")?.removeAttribute("open");
       return;
     }
 
     if (event.target.closest("[data-remove-format]")) {
       this.restoreSelection(actionRange);
       this.savedRange = removeFormatting(this.editor, actionRange);
+      event.target.closest("details")?.removeAttribute("open");
       this.sync();
       return;
     }
@@ -377,6 +616,7 @@ export class WYSIMEditor {
     if (align) {
       this.restoreSelection(actionRange);
       this.savedRange = applyAlignment(this.editor, actionRange, align.dataset.align);
+      align.closest("details")?.removeAttribute("open");
       this.sync();
       return;
     }
@@ -392,15 +632,114 @@ export class WYSIMEditor {
     const placeholder = tag === "code" ? this.messages.placeholders.code : this.messages.placeholders.text;
     this.savedRange = toggleInline(this.editor, actionRange, tag, placeholder);
     this.saveSelection();
+    this.updateToolbarState();
     this.sync();
+  }
+
+  /**
+   * Applies a text colour (`kind = "color"`) or a highlight (`kind = "highlight"`) to the selection.
+   * Pass `null` to remove it. Only plain `#rrggbb`-compatible colours are accepted.
+   */
+  applyColor(kind, color, range = this.cloneSavedRange()) {
+    if (this.options.readOnly || this.options.textColors === false || this.mode === "markdown") return this;
+    const safeKind = kind === "highlight" ? "highlight" : "color";
+    const safeColor = color ? normalizeColor(color) : null;
+    if (color && !safeColor) return this;
+    const actionRange = range?.cloneRange?.() || range;
+    if (!actionRange) return this;
+    this.restoreSelection(actionRange);
+    this.savedRange = applyInlineColor(this.editor, actionRange, safeKind, safeColor, this.messages.placeholders.text);
+    if (safeColor) {
+      this.host.style.setProperty(safeKind === "highlight" ? "--wysime-current-highlight" : "--wysime-current-text-color", safeColor);
+    }
+    this.sync();
+    return this;
+  }
+
+  updateToolbarState(range = this.savedRange) {
+    if (!this.toolbar || !range || this.mode === "markdown") return;
+    const select = this.toolbar.querySelector("[data-block-style]");
+    const blockType = currentBlockType(this.editor, range);
+    if (select && blockType && select.value !== blockType) select.value = blockType;
+    this.toolbar.querySelectorAll("button[data-inline][aria-pressed]").forEach((button) => {
+      button.setAttribute("aria-pressed", String(isInlineActive(this.editor, range, button.dataset.inline)));
+    });
+  }
+
+  getMode() {
+    return this.mode;
+  }
+
+  /** Switches between the visual editor ("wysiwyg") and the raw Markdown source ("markdown"). */
+  setMode(mode, { focus = true } = {}) {
+    const next = mode === "markdown" ? "markdown" : "wysiwyg";
+    if (next === this.mode || this.destroyed) return this;
+    if (next === "markdown" && this.options.readOnly) return this;
+
+    if (next === "markdown") {
+      const markdown = this.sync({ emit: false });
+      this.closeTableControls();
+      this.closeImageControls();
+      this.markdownSource.value = markdown;
+      this.mode = "markdown";
+    } else {
+      this.mode = "wysiwyg";
+    }
+
+    const markdownMode = this.mode === "markdown";
+    this.host.classList.toggle("wysime-mode-markdown", markdownMode);
+    this.editor.classList.toggle("wysime-hidden", markdownMode);
+    this.markdownSource.classList.toggle("wysime-hidden", !markdownMode);
+
+    if (!markdownMode) {
+      // The editor is visible again before visuals are rendered, so size-aware renderers
+      // (Vega "container" width, Mermaid) measure the real layout.
+      this.renderMarkdown(this.markdownSource.value);
+      this.sync({ emit: true });
+    }
+    this.toolbar?.querySelectorAll("[data-mode]").forEach((button) => {
+      button.setAttribute("aria-pressed", String(button.dataset.mode === this.mode));
+    });
+    this.toolbar?.querySelectorAll("button:not([data-mode]):not([data-mobile-toggle]),select,summary,input").forEach((control) => {
+      if (markdownMode) control.setAttribute("aria-disabled", "true");
+      else control.removeAttribute("aria-disabled");
+      if (control.tagName === "SELECT" || control.tagName === "INPUT") control.disabled = markdownMode;
+    });
+    this.toolbar?.querySelectorAll("details[open]").forEach((menu) => menu.removeAttribute("open"));
+    this.autoSizeMarkdownSource();
+
+    if (focus) {
+      if (markdownMode) {
+        this.markdownSource.focus();
+        this.markdownSource.setSelectionRange(0, 0);
+      } else {
+        this.editor.focus();
+      }
+    }
+    this.host.dispatchEvent(new CustomEvent("wysime:modechange", { bubbles: true, detail: { mode: this.mode, editor: this } }));
+    return this;
+  }
+
+  toggleMode() {
+    return this.setMode(this.mode === "markdown" ? "wysiwyg" : "markdown");
+  }
+
+  autoSizeMarkdownSource() {
+    if (!this.markdownSource) return;
+    if (this.options.heightMode !== "grow" || this.mode !== "markdown") {
+      this.markdownSource.style.removeProperty("height");
+      return;
+    }
+    this.markdownSource.style.height = "auto";
+    this.markdownSource.style.height = `${this.markdownSource.scrollHeight + 2}px`;
   }
 
   async runAction(action, range = this.cloneSavedRange()) {
     const actionRange = range?.cloneRange?.() || range;
     const selection = actionRange?.toString() || "";
 
-    if (action === "markdown-preview") {
-      await openMarkdownPreviewDialog(this.getMarkdown(), { locale: this.options.locale });
+    if (action === "markdown-mode" || action === "markdown-preview") {
+      this.toggleMode();
       return;
     }
 
@@ -421,6 +760,18 @@ export class WYSIMEditor {
         await this.hydrateVisuals();
       } else if (result?.kind === "mermaid" && this.options.diagrams && result.source) {
         this.insertHtml(createVisualPlaceholder("mermaid", result.source), actionRange);
+        await this.hydrateVisuals();
+      }
+      return;
+    }
+
+    if (action === "video" && this.options.videos) {
+      const result = await (this.options.videoDialog || openVideoDialog)("", {
+        locale: this.options.locale,
+        providers: this.options.videoProviders
+      });
+      if (result?.source) {
+        this.insertHtml(createVideoPlaceholder(result.source, { videoProviders: this.options.videoProviders }), actionRange);
         await this.hydrateVisuals();
       }
       return;
@@ -485,6 +836,41 @@ export class WYSIMEditor {
     this.sync();
   }
 
+  /** Reopens the chart/diagram dialog pre-filled with the source of an existing visual. */
+  async editVisualNode(visualNode) {
+    if (!visualNode || this.options.readOnly) return;
+    if (visualNode.dataset.wysimeKind === "video") {
+      if (!this.options.videos) return;
+      const result = await (this.options.videoDialog || openVideoDialog)(decodeVisualSource(visualNode.dataset.wysimeSource || ""), {
+        locale: this.options.locale,
+        providers: this.options.videoProviders,
+        mode: "edit"
+      });
+      if (!result?.source) return;
+      visualNode.dataset.wysimeSource = encodeVisualSource(result.source);
+      await this.hydrateVisuals();
+      this.sync();
+      return;
+    }
+    const kind = visualNode.dataset.wysimeKind === "mermaid" ? "mermaid" : "chart";
+    if ((kind === "chart" && !this.options.charts) || (kind === "mermaid" && !this.options.diagrams)) return;
+    const source = decodeVisualSource(visualNode.dataset.wysimeSource || "");
+    const result = await (this.options.visualDialog || openVisualDialog)({
+      locale: this.options.locale,
+      visualRuntime: this.options.visualRuntime,
+      initial: { kind, source },
+      mode: "edit"
+    });
+    if (!result?.source || !["chart", "mermaid"].includes(result.kind)) return;
+    if ((result.kind === "chart" && !this.options.charts) || (result.kind === "mermaid" && !this.options.diagrams)) return;
+    visualNode.dataset.wysimeKind = result.kind;
+    visualNode.dataset.wysimeSource = encodeVisualSource(result.source);
+    visualNode.classList.toggle("wysime-chart", result.kind === "chart");
+    visualNode.classList.toggle("wysime-mermaid", result.kind === "mermaid");
+    await this.hydrateVisuals();
+    this.sync();
+  }
+
   async uploadAndInsertImage(file) {
     try {
       this.validateImage(file);
@@ -497,8 +883,8 @@ export class WYSIMEditor {
         throw new Error(this.messages.image.uploadInvalidUrl);
       }
       const alt = normalized.alt || normalized.filename || file.name || this.messages.image.defaultAlt;
-      const width = /^\d{1,4}(?:%|px)$/.test(normalized.width || "") ? normalized.width : "60%";
-      this.insertHtml(`<img src="${escapeAttribute(normalized.url)}" alt="${escapeAttribute(alt)}" style="width:${width};height:auto">`);
+      const width = normalizeImageWidth(normalized.width || "") || "60%";
+      this.insertHtml(`<img src="${escapeAttribute(normalized.url)}" alt="${escapeAttribute(alt)}" style="${imageLayoutStyle({ width })}">`);
       return normalized;
     } catch (error) {
       const size = Math.round(this.options.maxImageBytes / 1024 / 1024);
@@ -521,7 +907,100 @@ export class WYSIMEditor {
     }
   }
 
+  /** Opens the image management dialog and applies the result to the image. */
+  async editImage(image) {
+    if (!image || !this.editor.contains(image) || this.options.readOnly) return null;
+    this.closeImageControls();
+    const result = await (this.options.imageDialog || openImagePropertiesDialog)(image, {
+      locale: this.options.locale,
+      sanitizeOptions: this.options.sanitizeOptions
+    });
+    if (!result || !image.isConnected) return null;
+    this.applyImageProperties(image, result);
+    return result;
+  }
+
+  applyImageProperties(image, { alt, title, width, align, href, src } = {}) {
+    if (alt !== undefined) image.alt = String(alt || this.messages.image.defaultAlt);
+    if (title !== undefined) {
+      if (title) image.title = String(title);
+      else image.removeAttribute("title");
+    }
+    if (src && src !== image.getAttribute("src") && isAllowedImageUrl(src, this.options.sanitizeOptions)) {
+      image.setAttribute("src", src);
+    }
+    if (width !== undefined || align !== undefined) {
+      const style = imageLayoutStyle({ width: width || "", align: align || "" });
+      if (style) image.setAttribute("style", style);
+      else image.removeAttribute("style");
+    }
+    if (href !== undefined) {
+      const parentLink = image.parentElement?.tagName === "A" ? image.parentElement : null;
+      if (href && isAllowedLinkUrl(href, this.options.sanitizeOptions)) {
+        if (parentLink) parentLink.setAttribute("href", href);
+        else {
+          const link = document.createElement("a");
+          link.setAttribute("href", href);
+          image.replaceWith(link);
+          link.appendChild(image);
+        }
+      } else if (!href && parentLink && parentLink.childNodes.length === 1) {
+        parentLink.replaceWith(image);
+      }
+    }
+    this.sync();
+    return this;
+  }
+
+  openImageControls(image) {
+    if (!image || this.options.readOnly) return;
+    this.closeImageControls();
+    this.activeImage = image;
+    const m = this.messages.image;
+    const popover = document.createElement("div");
+    popover.className = "wysime-popover wysime-image-popover";
+    popover.setAttribute("role", "dialog");
+    popover.setAttribute("aria-label", m.propertiesTitle);
+    popover.innerHTML = `
+      <div class="wysime-popover-actions">
+        <button type="button" data-image-action="edit" title="${escapeAttribute(m.edit)}" aria-label="${escapeAttribute(m.edit)}">${icons.pencil}<span>${escapeHtml(m.edit)}</span></button>
+        <button type="button" class="wysime-popover-danger" data-image-action="delete" title="${escapeAttribute(m.remove)}" aria-label="${escapeAttribute(m.remove)}">${icons.trash}</button>
+      </div>`;
+    popover.addEventListener("mousedown", (event) => {
+      if (event.target.closest("button")) event.preventDefault();
+    });
+    popover.addEventListener("click", async (event) => {
+      const action = event.target.closest("[data-image-action]")?.dataset.imageAction;
+      const target = this.activeImage;
+      if (!action || !target) return;
+      if (action === "edit") await this.editImage(target);
+      if (action === "delete") {
+        this.closeImageControls();
+        const link = target.parentElement?.tagName === "A" && target.parentElement.childNodes.length === 1 ? target.parentElement : null;
+        (link || target).remove();
+        this.sync();
+      }
+    });
+    document.body.appendChild(popover);
+    this.imagePopover = popover;
+    image.setAttribute("data-wysime-active-image", "");
+    this.positionImageControls();
+  }
+
+  positionImageControls() {
+    if (!this.imagePopover || !this.activeImage?.isConnected) return;
+    this.positionPopover(this.imagePopover, this.activeImage);
+  }
+
+  closeImageControls() {
+    this.activeImage?.removeAttribute("data-wysime-active-image");
+    this.imagePopover?.remove();
+    this.imagePopover = null;
+    this.activeImage = null;
+  }
+
   insertHtml(html, range = this.cloneSavedRange()) {
+    if (this.mode === "markdown") this.setMode("wysiwyg", { focus: false });
     const safe = sanitizeHtml(html, this.options.sanitizeOptions);
     const actionRange = range?.cloneRange?.() || range;
     this.restoreSelection(actionRange);
@@ -532,6 +1011,15 @@ export class WYSIMEditor {
   }
 
   insertMarkdown(markdown) {
+    if (this.mode === "markdown") {
+      const area = this.markdownSource;
+      const start = area.selectionStart ?? area.value.length;
+      const end = area.selectionEnd ?? start;
+      area.setRangeText(String(markdown ?? ""), start, end, "end");
+      this.autoSizeMarkdownSource();
+      this.emitChange(area.value);
+      return this;
+    }
     const result = this.insertHtml(markdownToHtml(markdown, this.renderOptions()));
     this.hydrateVisuals();
     return result;
@@ -542,7 +1030,9 @@ export class WYSIMEditor {
       sanitizerOptions: this.options.sanitizeOptions,
       equations: this.options.equations,
       charts: this.options.charts,
-      diagrams: this.options.diagrams
+      diagrams: this.options.diagrams,
+      videos: this.options.videos,
+      videoProviders: this.options.videoProviders
     };
   }
 
@@ -551,6 +1041,8 @@ export class WYSIMEditor {
       equations: this.options.equations,
       charts: this.options.charts,
       diagrams: this.options.diagrams,
+      videos: this.options.videos,
+      videoProviders: this.options.videoProviders,
       visualRuntime: this.options.visualRuntime,
       locale: this.options.locale
     });
@@ -697,39 +1189,80 @@ export class WYSIMEditor {
     this.activeTableCell = cell || table.querySelector("th,td");
     const messages = this.messages.table;
     const common = this.messages.common;
+    const colors = this.messages.colors;
     const modes = this.getTableHeaderModes(table);
+    const tableColors = this.options.tableColors !== false;
 
     const popover = document.createElement("div");
-    popover.className = "wysime-table-popover";
+    popover.className = "wysime-popover wysime-table-popover";
     popover.setAttribute("role", "dialog");
     popover.setAttribute("aria-label", messages.actions);
     popover.innerHTML = `
-      <div class="wysime-table-popover-actions">
+      <div class="wysime-table-popover-actions wysime-popover-actions">
         <button type="button" data-table-action="add-row" title="${escapeAttribute(messages.addRow)}">+R</button>
         <button type="button" data-table-action="remove-row" title="${escapeAttribute(messages.removeRow)}">−R</button>
         <button type="button" data-table-action="add-column" title="${escapeAttribute(messages.addColumn)}">+C</button>
         <button type="button" data-table-action="remove-column" title="${escapeAttribute(messages.removeColumn)}">−C</button>
+        ${tableColors ? `<button type="button" data-table-action="background" title="${escapeAttribute(messages.background)}" aria-label="${escapeAttribute(messages.background)}" aria-expanded="false">${icons.tableColor}</button>` : ""}
         <button type="button" data-table-action="edit" title="${escapeAttribute(messages.edit)}">✎</button>
-        <button type="button" class="wysime-table-delete" data-table-action="delete" title="${escapeAttribute(messages.deleteTable)}">×</button>
+        <button type="button" class="wysime-table-delete wysime-popover-danger" data-table-action="delete" title="${escapeAttribute(messages.deleteTable)}">×</button>
       </div>
       <div class="wysime-table-popover-edit wysime-hidden" data-table-edit-panel>
         <strong>${escapeHtml(messages.editTitle)}</strong>
         <label class="wysime-check"><input type="checkbox" data-table-header-row${modes.headerRow ? " checked" : ""}> ${escapeHtml(messages.headerRow)}</label>
         <label class="wysime-check"><input type="checkbox" data-table-header-column${modes.headerColumn ? " checked" : ""}> ${escapeHtml(messages.headerColumn)}</label>
         <button type="button" class="wysime-button wysime-button-primary" data-table-action="apply-options">${escapeHtml(common.apply)}</button>
-      </div>`;
+      </div>
+      ${tableColors ? `
+      <div class="wysime-table-popover-edit wysime-table-color-panel wysime-hidden" data-table-color-panel>
+        <strong>${escapeHtml(messages.backgroundTitle)}</strong>
+        <label class="wysime-table-scope">${escapeHtml(messages.scope)}
+          <select data-table-color-scope>
+            <option value="cell">${escapeHtml(messages.scopeCell)}</option>
+            <option value="row">${escapeHtml(messages.scopeRow)}</option>
+            <option value="column">${escapeHtml(messages.scopeColumn)}</option>
+            <option value="table">${escapeHtml(messages.scopeTable)}</option>
+          </select>
+        </label>
+        <div class="wysime-swatches">${this.options.tablePalette.map((color) => `<button type="button" class="wysime-swatch" data-table-color="${color}" style="--wysime-swatch:${color}" title="${escapeAttribute(colors.swatch(color))}" aria-label="${escapeAttribute(colors.swatch(color))}"></button>`).join("")}</div>
+        <div class="wysime-color-actions">
+          <button type="button" class="wysime-color-none" data-table-color="">${escapeHtml(colors.remove)}</button>
+          <label class="wysime-color-custom">${escapeHtml(colors.custom)}<input type="color" data-table-color-custom value="${this.options.tablePalette[0]}" aria-label="${escapeAttribute(`${messages.backgroundTitle} – ${colors.custom}`)}"></label>
+        </div>
+      </div>` : ""}`;
 
+    const scopeValue = () => popover.querySelector("[data-table-color-scope]")?.value || "cell";
     popover.addEventListener("mousedown", (event) => {
       if (event.target.closest("button")) event.preventDefault();
     });
+    popover.querySelector("[data-table-color-custom]")?.addEventListener("change", (event) => {
+      if (!this.activeTable) return;
+      this.applyTableBackground(this.activeTable, this.activeTableCell, scopeValue(), event.target.value);
+      this.positionTableControls();
+    });
     popover.addEventListener("click", (event) => {
+      const colorButton = event.target.closest("[data-table-color]");
+      if (colorButton && this.activeTable) {
+        this.applyTableBackground(this.activeTable, this.activeTableCell, scopeValue(), colorButton.dataset.tableColor || null);
+        this.positionTableControls();
+        return;
+      }
       const action = event.target.closest("[data-table-action]")?.dataset.tableAction;
       if (!action || !this.activeTable) return;
       if (action === "add-row") this.addTableRow(this.activeTable, this.activeTableCell);
       if (action === "remove-row") this.removeTableRow(this.activeTable, this.activeTableCell);
       if (action === "add-column") this.addTableColumn(this.activeTable, this.activeTableCell);
       if (action === "remove-column") this.removeTableColumn(this.activeTable, this.activeTableCell);
-      if (action === "edit") popover.querySelector("[data-table-edit-panel]")?.classList.toggle("wysime-hidden");
+      if (action === "edit") {
+        popover.querySelector("[data-table-color-panel]")?.classList.add("wysime-hidden");
+        popover.querySelector("[data-table-edit-panel]")?.classList.toggle("wysime-hidden");
+      }
+      if (action === "background") {
+        popover.querySelector("[data-table-edit-panel]")?.classList.add("wysime-hidden");
+        const panel = popover.querySelector("[data-table-color-panel]");
+        panel?.classList.toggle("wysime-hidden");
+        event.target.closest("button")?.setAttribute("aria-expanded", String(!panel?.classList.contains("wysime-hidden")));
+      }
       if (action === "apply-options") {
         this.applyTableHeaderModes(this.activeTable, {
           headerRow: popover.querySelector("[data-table-header-row]").checked,
@@ -744,6 +1277,7 @@ export class WYSIMEditor {
         this.sync();
         return;
       }
+      this.markActiveCell();
       this.sync();
       this.positionTableControls();
     });
@@ -751,13 +1285,46 @@ export class WYSIMEditor {
     document.body.appendChild(popover);
     this.tablePopover = popover;
     table.classList.add("wysime-table-active");
+    this.markActiveCell();
     this.positionTableControls();
   }
 
-  positionTableControls() {
-    if (!this.tablePopover || !this.activeTable?.isConnected) return;
-    const rect = this.activeTable.getBoundingClientRect();
-    const popoverRect = this.tablePopover.getBoundingClientRect();
+  markActiveCell() {
+    this.editor.querySelectorAll("[data-wysime-active-cell]").forEach((node) => node.removeAttribute("data-wysime-active-cell"));
+    if (this.activeTableCell?.isConnected) this.activeTableCell.setAttribute("data-wysime-active-cell", "");
+  }
+
+  /**
+   * Sets (or clears with `color = null`) the background colour of the active cell, its row,
+   * its column or the whole table. Colours are stored on cells so Markdown keeps them in an HTML table.
+   */
+  applyTableBackground(table, cell, scope = "cell", color = null) {
+    if (!table || this.options.readOnly || this.options.tableColors === false) return this;
+    const safeColor = color ? normalizeColor(color) : null;
+    if (color && !safeColor) return this;
+    const rows = Array.from(table.rows || []);
+    const { row, columnIndex } = this.tableCellPosition(table, cell);
+    let cells = [];
+    if (scope === "table") cells = rows.flatMap((item) => Array.from(item.cells));
+    else if (scope === "row") cells = Array.from(row?.cells || []);
+    else if (scope === "column") cells = rows.map((item) => item.cells[columnIndex]).filter(Boolean);
+    else cells = cell ? [cell] : [];
+    cells.forEach((target) => {
+      if (safeColor) target.style.backgroundColor = safeColor;
+      else target.style.removeProperty("background-color");
+      if (!target.getAttribute("style")) target.removeAttribute("style");
+    });
+    if (safeColor) this.host.style.setProperty("--wysime-current-table-color", safeColor);
+    this.sync();
+    return this;
+  }
+
+  positionPopover(popover, anchor) {
+    const rect = anchor.getBoundingClientRect();
+    const contentRect = this.content?.getBoundingClientRect?.();
+    const outside = contentRect && (rect.bottom < contentRect.top || rect.top > contentRect.bottom);
+    popover.style.visibility = outside ? "hidden" : "";
+    const popoverRect = popover.getBoundingClientRect();
     const margin = 8;
     const maxLeft = Math.max(margin, window.innerWidth - popoverRect.width - margin);
     const left = Math.min(Math.max(rect.left, margin), maxLeft);
@@ -765,31 +1332,52 @@ export class WYSIMEditor {
     const top = preferredTop + popoverRect.height <= window.innerHeight - margin
       ? preferredTop
       : Math.max(margin, rect.top - popoverRect.height - margin);
-    this.tablePopover.style.left = `${Math.round(left)}px`;
-    this.tablePopover.style.top = `${Math.round(top)}px`;
+    popover.style.left = `${Math.round(left)}px`;
+    popover.style.top = `${Math.round(top)}px`;
+  }
+
+  positionTableControls() {
+    if (!this.tablePopover || !this.activeTable?.isConnected) return;
+    this.positionPopover(this.tablePopover, this.activeTable);
+  }
+
+  positionPopovers() {
+    this.positionTableControls();
+    this.positionImageControls();
   }
 
   closeTableControls() {
     this.activeTable?.classList.remove("wysime-table-active");
+    this.editor?.querySelectorAll("[data-wysime-active-cell]").forEach((node) => node.removeAttribute("data-wysime-active-cell"));
     this.tablePopover?.remove();
     this.tablePopover = null;
     this.activeTable = null;
     this.activeTableCell = null;
   }
 
-  refresh() {
-    if (this.destroyed || this.syncing) return this;
+  renderMarkdown(markdown) {
     this.closeTableControls();
-    const markdown = this.source ? this.source.value : this._value || "";
+    this.closeImageControls();
     this.editor.innerHTML = markdownToHtml(markdown, this.renderOptions()) || "<p><br></p>";
     this.hydrateVisuals();
     this.editor.querySelectorAll('input[type="checkbox"]').forEach((checkbox) => checkbox.removeAttribute("disabled"));
+  }
+
+  refresh() {
+    if (this.destroyed || this.syncing) return this;
+    const markdown = this.source ? this.source.value : this._value || "";
+    this._value = markdown;
+    if (this.mode === "markdown") {
+      this.markdownSource.value = markdown;
+      this.autoSizeMarkdownSource();
+      return this;
+    }
+    this.renderMarkdown(markdown);
     return this;
   }
 
-  sync({ emit = true } = {}) {
-    if (this.destroyed) return "";
-    const markdown = htmlToMarkdown(this.editor, { sanitizerOptions: this.options.sanitizeOptions });
+  /** Stores the Markdown, updates the source textarea and notifies listeners. */
+  emitChange(markdown, { emit = true } = {}) {
     this.syncing = true;
     this._value = markdown;
     if (this.source) {
@@ -805,29 +1393,48 @@ export class WYSIMEditor {
     return markdown;
   }
 
+  sync({ emit = true } = {}) {
+    if (this.destroyed) return "";
+    const markdown = this.mode === "markdown"
+      ? this.markdownSource.value
+      : htmlToMarkdown(this.editor, { sanitizerOptions: this.options.sanitizeOptions });
+    return this.emitChange(markdown, { emit });
+  }
+
   getMarkdown() {
     return this.sync({ emit: false });
   }
 
   setMarkdown(markdown, { emit = true } = {}) {
-    this.closeTableControls();
     const value = String(markdown ?? "");
     this._value = value;
     if (this.source) this.source.value = value;
-    this.editor.innerHTML = markdownToHtml(value, this.renderOptions()) || "<p><br></p>";
-    this.hydrateVisuals();
-    this.editor.querySelectorAll('input[type="checkbox"]').forEach((checkbox) => checkbox.removeAttribute("disabled"));
+    this.renderMarkdown(value);
+    if (this.mode === "markdown") {
+      this.markdownSource.value = value;
+      this.autoSizeMarkdownSource();
+    }
     if (emit) this.sync({ emit: true });
     return this;
   }
 
   getHtml() {
+    if (this.mode === "markdown") {
+      const container = document.createElement("div");
+      container.innerHTML = markdownToHtml(this.markdownSource.value, this.renderOptions());
+      return sanitizeHtml(container.innerHTML, this.options.sanitizeOptions);
+    }
     const clone = this.editor.cloneNode(true);
     clone.querySelectorAll("[data-wysime-ui]").forEach((node) => node.remove());
+    resetVideoNodes(clone, { videoProviders: this.options.videoProviders });
     return sanitizeHtml(clone.innerHTML, this.options.sanitizeOptions);
   }
 
   focus() {
+    if (this.mode === "markdown") {
+      this.markdownSource.focus();
+      return this;
+    }
     this.editor.focus();
     if (!this.savedRange) {
       const range = document.createRange();
@@ -841,15 +1448,23 @@ export class WYSIMEditor {
 
   setReadOnly(readOnly = true) {
     this.options.readOnly = Boolean(readOnly);
+    if (this.options.readOnly) {
+      if (this.mode === "markdown") this.setMode("wysiwyg", { focus: false });
+      this.closeTableControls();
+      this.closeImageControls();
+    }
     this.editor.contentEditable = this.options.readOnly ? "false" : "true";
+    this.markdownSource.readOnly = this.options.readOnly;
     this.host.classList.toggle("wysime-readonly", this.options.readOnly);
     return this;
   }
 
   destroy() {
     if (this.destroyed) return;
+    if (this.mode === "markdown") this.sync({ emit: false });
     this.destroyed = true;
     this.closeTableControls();
+    this.closeImageControls();
     this.abortController.abort();
     this.host.remove();
     if (this.source) {
