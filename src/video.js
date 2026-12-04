@@ -200,6 +200,19 @@ export function createVideoPlaceholder(source, options = {}) {
   return `<div class="wysime-visual wysime-video" data-wysime-kind="video" data-wysime-source="${escapeAttribute(encodeSource(source))}" contenteditable="false">${fallbackHtml(source, options)}</div>`;
 }
 
+// Only call with URLs already validated by the video resolvers.
+// URI encoding is explicit at the DOM boundary. Preserve existing percent
+// escapes and brackets (including IPv6 hosts and query parameter names).
+function encodePlayerUrl(value) {
+  try {
+    return encodeURI(value).replace(/%25|%5B|%5D/g, (token) => ({
+      "%25": "%", "%5B": "[", "%5D": "]"
+    })[token]);
+  } catch {
+    return null;
+  }
+}
+
 function fallbackNode(source, options = {}) {
   const { url, title } = parseVideoSource(source);
   const video = resolveVideoUrl(url, { providers: options.videoProviders });
@@ -210,7 +223,8 @@ function fallbackNode(source, options = {}) {
     fallback.textContent = title || url || "Video";
   } else {
     const link = document.createElement("a");
-    link.setAttribute("href", video.watchUrl);
+    const href = encodePlayerUrl(video.watchUrl);
+    if (href !== null) link.setAttribute("href", href);
     link.textContent = `▶ ${title || `${VIDEO_PROVIDER_LABELS[video.provider]} – ${video.provider === "file" ? video.watchUrl : video.id}`}`;
     fallback.appendChild(link);
   }
@@ -235,7 +249,9 @@ function createPlayer(video, title) {
     // Assign a validated URL via the DOM, not by interpolating markup.
     const source = resolveFile(video.embedUrl);
     if (!source) return frame;
-    element.setAttribute("src", source.embedUrl);
+    const src = encodePlayerUrl(source.embedUrl);
+    if (src === null) return frame;
+    element.setAttribute("src", src);
     element.setAttribute("aria-label", title || VIDEO_PROVIDER_LABELS.file);
     frame.appendChild(element);
     return frame;
