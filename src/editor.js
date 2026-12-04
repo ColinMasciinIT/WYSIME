@@ -114,104 +114,90 @@ function paletteColors(values, fallback) {
   return Array.from(new Set(colors.length ? colors : fallback)).slice(0, 32);
 }
 
-function swatchesHtml(colors, kind, messages) {
-  return colors.map((color) => `<button type="button" class="wysime-swatch" data-color-kind="${kind}" data-color="${color}" style="--wysime-swatch:${color}" title="${escapeAttribute(messages.colors.swatch(color))}" aria-label="${escapeAttribute(messages.colors.swatch(color))}"></button>`).join("");
+// Build the editor UI with DOM methods. Only bundled, static SVG icon markup is parsed.
+function uiElement(tag, attributes = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, String(value));
+  node.append(...children);
+  return node;
 }
 
-function colorMenuHtml(options, messages) {
+function uiIcon(name) {
+  const template = document.createElement("template");
+  template.innerHTML = icons[name];
+  return template.content;
+}
+
+function uiLabel(label) {
+  return { title: label, "aria-label": label };
+}
+
+function uiButton(attributes, ...children) {
+  return uiElement("button", { type: "button", ...attributes }, ...children);
+}
+
+function colorMenuNode(options, messages) {
   const c = messages.colors;
-  const section = (kind, title, colors, icon, removeLabel) => `
-    <div class="wysime-color-section" role="group" aria-label="${escapeAttribute(title)}">
-      <div class="wysime-color-section-title">${icon}<span>${escapeHtml(title)}</span></div>
-      <div class="wysime-swatches">${swatchesHtml(colors, kind, messages)}</div>
-      <div class="wysime-color-actions">
-        <button type="button" class="wysime-color-none" data-color-kind="${kind}" data-color="" title="${escapeAttribute(removeLabel)}">${escapeHtml(c.remove)}</button>
-        <label class="wysime-color-custom" title="${escapeAttribute(c.custom)}">${escapeHtml(c.custom)}<input type="color" data-color-custom="${kind}" value="${colors[0]}" aria-label="${escapeAttribute(`${title} – ${c.custom}`)}"></label>
-      </div>
-    </div>`;
-  return `
-      <details class="wysime-toolbar-menu wysime-color-menu" data-color-menu>
-        <summary title="${escapeAttribute(messages.toolbar.textColors)}" aria-label="${escapeAttribute(messages.toolbar.textColors)}">${icons.textColor}</summary>
-        <div class="wysime-toolbar-menu-content wysime-color-menu-content">
-          ${section("color", c.text, options.colorPalette, icons.textColor, c.removeText)}
-          ${section("highlight", c.highlight, options.highlightPalette, icons.highlight, c.removeHighlight)}
-        </div>
-      </details>`;
+  const section = (kind, title, colors, icon, removeLabel) => {
+    const swatches = uiElement("div", { class: "wysime-swatches" });
+    for (const color of colors) {
+      const swatch = uiButton({ class: "wysime-swatch", "data-color-kind": kind,
+        "data-color": color, ...uiLabel(c.swatch(color)) });
+      swatch.style.setProperty("--wysime-swatch", color);
+      swatches.append(swatch);
+    }
+    return uiElement("div", { class: "wysime-color-section", role: "group", "aria-label": title },
+      uiElement("div", { class: "wysime-color-section-title" }, uiIcon(icon), uiElement("span", {}, title)),
+      swatches,
+      uiElement("div", { class: "wysime-color-actions" },
+        uiButton({ class: "wysime-color-none", "data-color-kind": kind, "data-color": "", title: removeLabel }, c.remove),
+        uiElement("label", { class: "wysime-color-custom", title: c.custom }, c.custom,
+          uiElement("input", { type: "color", "data-color-custom": kind, value: colors[0], "aria-label": `${title} – ${c.custom}` }))));
+  };
+  return uiElement("details", { class: "wysime-toolbar-menu wysime-color-menu", "data-color-menu": "" },
+    uiElement("summary", uiLabel(messages.toolbar.textColors), uiIcon("textColor")),
+    uiElement("div", { class: "wysime-toolbar-menu-content wysime-color-menu-content" },
+      section("color", c.text, options.colorPalette, "textColor", c.removeText),
+      section("highlight", c.highlight, options.highlightPalette, "highlight", c.removeHighlight)));
 }
 
-function toolbarHtml(options = {}) {
-  const {
-    images = true,
-    equations = true,
-    charts = true,
-    diagrams = true,
-    textColors = true,
-    videos = true,
-    markdownMode = true,
-    messages = getMessages("fr")
-  } = options;
+function toolbarNode(options, messages) {
   const t = messages.toolbar;
-  return `
-    <div class="wysime-toolbar" role="toolbar" aria-label="${escapeAttribute(t.aria)}">
-      <select class="wysime-toolbar-select" data-block-style title="${escapeAttribute(t.textStyle)}" aria-label="${escapeAttribute(t.textStyle)}">
-        <option value="P">${escapeHtml(t.normal)}</option>
-        <option value="H1">${escapeHtml(t.heading1)}</option>
-        <option value="H2">${escapeHtml(t.heading2)}</option>
-        <option value="H3">${escapeHtml(t.heading3)}</option>
-        <option value="H4">${escapeHtml(t.heading4)}</option>
-        <option value="H5">${escapeHtml(t.heading5)}</option>
-        <option value="H6">${escapeHtml(t.heading6)}</option>
-        <option value="BLOCKQUOTE">${escapeHtml(t.quote)}</option>
-        <option value="PRE">${escapeHtml(t.codeStyle)}</option>
-      </select>
-
-      <button type="button" data-inline="strong" title="${escapeAttribute(t.bold)}" aria-label="${escapeAttribute(t.bold)}" aria-pressed="false"><strong>B</strong></button>
-      <button type="button" data-inline="u" title="${escapeAttribute(t.underline)}" aria-label="${escapeAttribute(t.underline)}" aria-pressed="false"><u>U</u></button>
-      <button type="button" data-inline="em" title="${escapeAttribute(t.italic)}" aria-label="${escapeAttribute(t.italic)}" aria-pressed="false"><em>I</em></button>
-      ${textColors ? colorMenuHtml(options, messages) : ""}
-
-      <details class="wysime-toolbar-menu">
-        <summary title="${escapeAttribute(t.moreFormatting)}" aria-label="${escapeAttribute(t.moreFormatting)}">${icons.chevron}</summary>
-        <div class="wysime-toolbar-menu-content">
-          <button type="button" data-inline="del">${escapeHtml(t.strike)}</button>
-          <button type="button" data-inline="sub">${escapeHtml(t.subscript)}</button>
-          <button type="button" data-inline="sup">${escapeHtml(t.superscript)}</button>
-          <button type="button" data-inline="code">${escapeHtml(t.inlineCode)}</button>
-          <button type="button" data-remove-format>${escapeHtml(t.clearFormatting)}</button>
-        </div>
-      </details>
-
-      <button type="button" data-list="ul" title="${escapeAttribute(t.bulletList)}" aria-label="${escapeAttribute(t.bulletList)}">•</button>
-      <button type="button" data-list="ol" title="${escapeAttribute(t.orderedList)}" aria-label="${escapeAttribute(t.orderedList)}">1.</button>
-      <button type="button" data-action="task" title="${escapeAttribute(t.task)}" aria-label="${escapeAttribute(t.task)}">□</button>
-
-      <details class="wysime-toolbar-menu">
-        <summary title="${escapeAttribute(t.alignment)}" aria-label="${escapeAttribute(t.alignment)}">${icons.align}</summary>
-        <div class="wysime-toolbar-menu-content">
-          <button type="button" data-align="left">${escapeHtml(t.alignLeft)}</button>
-          <button type="button" data-align="center">${escapeHtml(t.alignCenter)}</button>
-          <button type="button" data-align="right">${escapeHtml(t.alignRight)}</button>
-          <button type="button" data-align="justify">${escapeHtml(t.alignJustify)}</button>
-        </div>
-      </details>
-
-      <button type="button" data-action="code-block" title="${escapeAttribute(t.codeBlock)}" aria-label="${escapeAttribute(t.codeBlock)}">${icons.code}</button>
-      ${equations ? `<button type="button" data-action="equation" title="${escapeAttribute(t.equation)}" aria-label="${escapeAttribute(t.equation)}">${icons.equation}</button>` : ""}
-      ${(charts || diagrams) ? `<button type="button" data-action="visual" title="${escapeAttribute(t.visual)}" aria-label="${escapeAttribute(t.visual)}">${icons.visual}</button>` : ""}
-      ${videos ? `<button type="button" data-action="video" title="${escapeAttribute(t.video)}" aria-label="${escapeAttribute(t.video)}">${icons.video}</button>` : ""}
-      ${images ? `<label class="wysime-upload-button" title="${escapeAttribute(t.image)}" aria-label="${escapeAttribute(t.image)}">${icons.image}<input data-image-input type="file" accept="image/png,image/jpeg,image/gif,image/webp"></label>` : ""}
-      <button type="button" data-action="table" title="${escapeAttribute(t.table)}" aria-label="${escapeAttribute(t.table)}">${icons.table}</button>
-      <button type="button" data-action="link" title="${escapeAttribute(t.link)}" aria-label="${escapeAttribute(t.link)}">${icons.link}</button>
-      <button type="button" data-action="callout" title="${escapeAttribute(t.callout)}" aria-label="${escapeAttribute(t.callout)}">${icons.callout}</button>
-      <button type="button" data-action="steps" title="${escapeAttribute(t.steps)}" aria-label="${escapeAttribute(t.steps)}">${icons.steps}</button>
-      ${markdownMode ? `
-      <div class="wysime-mode-switch" role="group" aria-label="${escapeAttribute(t.editorMode)}" data-mode-switch>
-        <button type="button" data-mode="wysiwyg" title="${escapeAttribute(t.modeWysiwyg)}" aria-label="${escapeAttribute(t.modeWysiwyg)}" aria-pressed="true">${icons.wysiwyg}</button>
-        <button type="button" data-mode="markdown" title="${escapeAttribute(t.modeMarkdown)}" aria-label="${escapeAttribute(t.modeMarkdown)}" aria-pressed="false">${icons.markdown}</button>
-      </div>` : ""}
-
-      <button type="button" class="wysime-toolbar-mobile-toggle" data-mobile-toggle title="${escapeAttribute(t.moreTools)}" aria-label="${escapeAttribute(t.moreTools)}" aria-expanded="false">${icons.chevron}</button>
-    </div>`;
+  const toolbar = uiElement("div", { class: "wysime-toolbar", role: "toolbar", "aria-label": t.aria });
+  const styles = uiElement("select", { class: "wysime-toolbar-select", "data-block-style": "", ...uiLabel(t.textStyle) });
+  for (const [value, label] of [["P", t.normal], ["H1", t.heading1], ["H2", t.heading2], ["H3", t.heading3],
+    ["H4", t.heading4], ["H5", t.heading5], ["H6", t.heading6], ["BLOCKQUOTE", t.quote], ["PRE", t.codeStyle]]) {
+    styles.append(uiElement("option", { value }, label));
+  }
+  toolbar.append(styles,
+    uiButton({ "data-inline": "strong", ...uiLabel(t.bold), "aria-pressed": "false" }, uiElement("strong", {}, "B")),
+    uiButton({ "data-inline": "u", ...uiLabel(t.underline), "aria-pressed": "false" }, uiElement("u", {}, "U")),
+    uiButton({ "data-inline": "em", ...uiLabel(t.italic), "aria-pressed": "false" }, uiElement("em", {}, "I")));
+  if (options.textColors) toolbar.append(colorMenuNode(options, messages));
+  const menu = (label, icon, ...buttons) => uiElement("details", { class: "wysime-toolbar-menu" },
+    uiElement("summary", uiLabel(label), uiIcon(icon)), uiElement("div", { class: "wysime-toolbar-menu-content" }, ...buttons));
+  toolbar.append(menu(t.moreFormatting, "chevron",
+    uiButton({ "data-inline": "del" }, t.strike), uiButton({ "data-inline": "sub" }, t.subscript),
+    uiButton({ "data-inline": "sup" }, t.superscript), uiButton({ "data-inline": "code" }, t.inlineCode),
+    uiButton({ "data-remove-format": "" }, t.clearFormatting)),
+    uiButton({ "data-list": "ul", ...uiLabel(t.bulletList) }, "•"),
+    uiButton({ "data-list": "ol", ...uiLabel(t.orderedList) }, "1."),
+    uiButton({ "data-action": "task", ...uiLabel(t.task) }, "□"),
+    menu(t.alignment, "align", ...[["left", t.alignLeft], ["center", t.alignCenter], ["right", t.alignRight], ["justify", t.alignJustify]]
+      .map(([value, label]) => uiButton({ "data-align": value }, label))));
+  const action = (name, label, icon) => uiButton({ "data-action": name, ...uiLabel(label) }, uiIcon(icon));
+  toolbar.append(action("code-block", t.codeBlock, "code"));
+  if (options.equations) toolbar.append(action("equation", t.equation, "equation"));
+  if (options.charts || options.diagrams) toolbar.append(action("visual", t.visual, "visual"));
+  if (options.videos) toolbar.append(action("video", t.video, "video"));
+  if (options.images) toolbar.append(uiElement("label", { class: "wysime-upload-button", ...uiLabel(t.image) }, uiIcon("image"),
+    uiElement("input", { "data-image-input": "", type: "file", accept: "image/png,image/jpeg,image/gif,image/webp" })));
+  toolbar.append(action("table", t.table, "table"), action("link", t.link, "link"), action("callout", t.callout, "callout"), action("steps", t.steps, "steps"));
+  if (options.markdownMode) toolbar.append(uiElement("div", { class: "wysime-mode-switch", role: "group", "aria-label": t.editorMode, "data-mode-switch": "" },
+    uiButton({ "data-mode": "wysiwyg", ...uiLabel(t.modeWysiwyg), "aria-pressed": "true" }, uiIcon("wysiwyg")),
+    uiButton({ "data-mode": "markdown", ...uiLabel(t.modeMarkdown), "aria-pressed": "false" }, uiIcon("markdown"))));
+  toolbar.append(uiButton({ class: "wysime-toolbar-mobile-toggle", "data-mobile-toggle": "", ...uiLabel(t.moreTools), "aria-expanded": "false" }, uiIcon("chevron")));
+  return toolbar;
 }
 
 function tableHtml(config, messages = getMessages("fr")) {
@@ -291,7 +277,24 @@ export class WYSIMEditor {
 
     this.host = document.createElement("div");
     this.host.className = "wysime-shell";
-    this.host.innerHTML = `${toolbarHtml({ ...this.options, messages: this.messages })}<div class="wysime-content" data-wysime-content><div class="wysime-editor" contenteditable="${this.options.readOnly ? "false" : "true"}" role="textbox" aria-multiline="true" data-placeholder="${escapeAttribute(this.options.placeholder)}"></div><textarea class="wysime-markdown-source wysime-hidden" data-markdown-source spellcheck="false" aria-label="${escapeAttribute(this.messages.markdownSource.aria)}" placeholder="${escapeAttribute(this.messages.markdownSource.placeholder)}"></textarea></div>`;
+    const toolbar = toolbarNode(this.options, this.messages);
+    const content = document.createElement("div");
+    content.className = "wysime-content";
+    content.setAttribute("data-wysime-content", "");
+    const editable = document.createElement("div");
+    editable.className = "wysime-editor";
+    editable.setAttribute("contenteditable", this.options.readOnly ? "false" : "true");
+    editable.setAttribute("role", "textbox");
+    editable.setAttribute("aria-multiline", "true");
+    editable.setAttribute("data-placeholder", String(this.options.placeholder ?? ""));
+    const markdown = document.createElement("textarea");
+    markdown.className = "wysime-markdown-source wysime-hidden";
+    markdown.setAttribute("data-markdown-source", "");
+    markdown.setAttribute("spellcheck", "false");
+    markdown.setAttribute("aria-label", this.messages.markdownSource.aria);
+    markdown.placeholder = this.messages.markdownSource.placeholder;
+    content.append(editable, markdown);
+    this.host.append(toolbar, content);
     this.mount.appendChild(this.host);
     this.toolbar = this.host.querySelector(".wysime-toolbar");
     this.content = this.host.querySelector(".wysime-content");
