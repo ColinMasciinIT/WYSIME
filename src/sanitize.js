@@ -105,7 +105,7 @@ export function normalizeColor(value) {
   if (match) return `#${match[1].split("").map((char) => char + char).join("")}`;
   match = input.match(/^#([0-9a-f]{6})$/);
   if (match) return `#${match[1]}`;
-  match = input.match(/^rgba?\(\s*(\d{1,3})\s*[, ]\s*(\d{1,3})\s*[, ]\s*(\d{1,3})\s*(?:[,/]\s*(?:0?\.\d+|[01]|\d{1,3}%)\s*)?\)$/);
+  match = input.replace(/\s+/g, " ").match(/^rgba?\( ?(\d{1,3}) ?[, ] ?(\d{1,3}) ?[, ] ?(\d{1,3}) ?(?:[,/] ?(?:0?\.\d+|[01]|\d{1,3}%) ?)?\)$/);
   if (match) {
     const channels = match.slice(1, 4).map(Number);
     if (channels.some((channel) => channel > 255)) return null;
