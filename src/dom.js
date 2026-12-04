@@ -363,8 +363,24 @@ export function removeFormatting(editor, range) {
   return active;
 }
 
+// Keep code text out of script/style and other raw-text elements, even if a caller
+// passes an unexpected tag. Literal names also make the allowlist visible to CodeQL.
+function createBlockElement(tagName) {
+  switch (tagName) {
+    case "H1": return document.createElement("h1");
+    case "H2": return document.createElement("h2");
+    case "H3": return document.createElement("h3");
+    case "H4": return document.createElement("h4");
+    case "H5": return document.createElement("h5");
+    case "H6": return document.createElement("h6");
+    case "BLOCKQUOTE": return document.createElement("blockquote");
+    case "PRE": return document.createElement("pre");
+    default: return document.createElement("p");
+  }
+}
+
 function replaceTag(element, tagName) {
-  const replacement = document.createElement(tagName.toLowerCase());
+  const replacement = createBlockElement(tagName);
   for (const attr of Array.from(element.attributes)) replacement.setAttribute(attr.name, attr.value);
   while (element.firstChild) replacement.appendChild(element.firstChild);
   element.replaceWith(replacement);
@@ -383,7 +399,7 @@ function blockToPre(block) {
 function preToBlocks(pre, tagName) {
   const lines = (pre.textContent || "").replace(/\n+$/g, "").split("\n");
   const blocks = (lines.length ? lines : [""]).map((line) => {
-    const block = document.createElement(tagName.toLowerCase());
+    const block = createBlockElement(tagName);
     if (line) block.textContent = line;
     else block.appendChild(document.createElement("br"));
     return block;

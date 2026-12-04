@@ -4,6 +4,12 @@ All notable WYSIME releases are documented in this file.
 
 ## [0.2.7] - 2026-11-19
 
+### Security
+
+- Harden block conversion and video fallbacks with explicit DOM construction, restrict player URLs, and construct the toolbar without interpolating library input into HTML.
+- Remove ambiguous regular-expression repetitions from image layout metadata and colour parsing.
+- Add regression tests for literal text, malformed metadata, long colour inputs, video URLs and editor initialization.
+
 ### Fixed
 
 - **Equations, charts and diagrams disappeared after switching to Markdown mode and back.** Controlled HTML tables are written on a single line (tables with cell colours or header columns), but the parser only looked for `</table>` from the next line on, so the table swallowed the rest of the document, which was then shown as raw text. A table now ends on the first line that closes it, including its opening line, and a table without `</table>` can no longer swallow the document.

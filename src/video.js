@@ -140,7 +140,7 @@ function resolveVimeo(url) {
 
 function resolveFile(value) {
   const text = String(value ?? "").trim();
-  const isRelative = /^\/(?!\/)[^\s]*$/.test(text);
+  const isRelative = /^\/(?!\/)[^\s\\\u0000-\u001f\u007f]*$/.test(text);
   const url = isRelative ? null : parseUrl(text);
   if (!isRelative && (!url || url.protocol !== "https:")) return null;
   const path = isRelative ? text.split(/[?#]/)[0] : url.pathname;
@@ -200,10 +200,27 @@ export function createVideoPlaceholder(source, options = {}) {
   return `<div class="wysime-visual wysime-video" data-wysime-kind="video" data-wysime-source="${escapeAttribute(encodeSource(source))}" contenteditable="false">${fallbackHtml(source, options)}</div>`;
 }
 
+function fallbackNode(source, options = {}) {
+  const { url, title } = parseVideoSource(source);
+  const video = resolveVideoUrl(url, { providers: options.videoProviders });
+  const fallback = document.createElement("div");
+  fallback.className = "wysime-video-fallback";
+  if (!video) {
+    fallback.classList.add("wysime-video-unsupported");
+    fallback.textContent = title || url || "Video";
+  } else {
+    const link = document.createElement("a");
+    link.setAttribute("href", video.watchUrl);
+    link.textContent = `▶ ${title || `${VIDEO_PROVIDER_LABELS[video.provider]} – ${video.provider === "file" ? video.watchUrl : video.id}`}`;
+    fallback.appendChild(link);
+  }
+  return fallback;
+}
+
 /** Restores the static fallback of every video node (used by getHtml()). */
 export function resetVideoNodes(root, options = {}) {
   root?.querySelectorAll?.('[data-wysime-kind="video"]').forEach((node) => {
-    node.innerHTML = fallbackHtml(decodeSource(node.getAttribute("data-wysime-source")), options);
+    node.replaceChildren(fallbackNode(decodeSource(node.getAttribute("data-wysime-source")), options));
   });
 }
 
@@ -215,13 +232,18 @@ function createPlayer(video, title) {
     element.controls = true;
     element.preload = "metadata";
     element.playsInline = true;
-    element.src = video.embedUrl;
+    // Assign a validated URL via the DOM, not by interpolating markup.
+    const source = resolveFile(video.embedUrl);
+    if (!source) return frame;
+    element.setAttribute("src", source.embedUrl);
     element.setAttribute("aria-label", title || VIDEO_PROVIDER_LABELS.file);
     frame.appendChild(element);
     return frame;
   }
   const iframe = document.createElement("iframe");
-  iframe.src = video.embedUrl;
+  const url = new URL(video.embedUrl);
+  if (url.protocol !== "https:" || !["www.youtube-nocookie.com", "geo.dailymotion.com", "player.vimeo.com"].includes(url.hostname)) return frame;
+  iframe.setAttribute("src", url.href);
   iframe.title = title || `${VIDEO_PROVIDER_LABELS[video.provider]} video`;
   iframe.setAttribute("loading", "lazy");
   iframe.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
@@ -255,7 +277,7 @@ export function hydrateVideos(root, options = {}) {
       }
       renderedVideos.set(node, key);
     } else {
-      node.innerHTML = fallbackHtml(source, options);
+      node.replaceChildren(fallbackNode(source, options));
       renderedVideos.delete(node);
     }
     if (edit) node.appendChild(edit);

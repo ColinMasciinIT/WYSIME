@@ -155,13 +155,16 @@ export function renderInline(value, options = {}) {
 
   text = renderControlledInlineHtml(text, tokens, options);
 
-  text = text.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)(?:\{((?:\s*(?:width|align)=[^\s}]+)+)\s*\})?/g,
+  text = text.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)(?:\{([^{}\r\n]*)\})?/g,
     (_, alt, src, title, rawAttributes) => {
       if (!isAllowedImageUrl(src, options.sanitizerOptions)) return escapeHtml(`![${alt}](${src})`);
-      const style = imageLayoutStyle(parseImageAttributes(rawAttributes));
+      // Attribute tokens are checked independently, without nested repetitions.
+      const valid = rawAttributes === undefined || (rawAttributes.trim() !== "" &&
+        rawAttributes.trim().split(/\s+/).every((pair) => /^(?:width|align)=[^\s}]+$/.test(pair)));
+      const style = imageLayoutStyle(parseImageAttributes(valid ? rawAttributes : ""));
       const styleAttr = style ? ` style="${style}"` : "";
       const titleAttr = title ? ` title="${escapeAttribute(title)}"` : "";
-      return tokens.put(`<img src="${escapeAttribute(src)}" alt="${escapeAttribute(alt || "image")}"${titleAttr}${styleAttr}>`);
+      return tokens.put(`<img src="${escapeAttribute(src)}" alt="${escapeAttribute(alt || "image")}"${titleAttr}${styleAttr}>`) + (valid ? "" : `{${rawAttributes}}`);
     });
 
   text = text.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)/g, (_, label, href, title) => {
